@@ -1,0 +1,86 @@
+<UserControl x:Class="WindowsDynamicIsland.UI.Tabs.NotificationHistoryTabView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Height="190">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header Bar: Bell Icon, Count Badge & Clear Button -->
+        <Grid Grid.Row="0" Margin="2,0,2,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <Path Data="{StaticResource GeomBellNotif}"
+                      Width="12" Height="12"
+                      Stretch="Uniform"
+                      Fill="#38BDF8"
+                      Margin="0,0,6,0"
+                      VerticalAlignment="Center"/>
+                <TextBlock Text="Riwayat Notifikasi"
+                           Foreground="#F8FAFC"
+                           FontSize="12"
+                           FontWeight="Bold"
+                           VerticalAlignment="Center"/>
+                <Border Background="#2038BDF8"
+                        BorderBrush="#3538BDF8"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="6,1.5"
+                        Margin="8,0,0,0"
+                        VerticalAlignment="Center">
+                    <TextBlock x:Name="NotifCountBadgeText"
+                               Text="0 Sesi Ini"
+                               Foreground="#38BDF8"
+                               FontSize="9.5"
+                               FontWeight="SemiBold"/>
+                </Border>
+            </StackPanel>
+
+            <Button Grid.Column="1"
+                    Style="{StaticResource IslandIconButtonStyle}"
+                    Padding="8,3"
+                    ToolTip="Bersihkan riwayat notifikasi sesi ini"
+                    Click="OnClearNotifHistoryClick">
+                <StackPanel Orientation="Horizontal">
+                    <Path Data="{StaticResource GeomTrash}" Width="9" Height="9" Stretch="Uniform" Fill="#94A3B8" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="Bersihkan" FontSize="9.5" Foreground="#94A3B8" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!-- Notification Cards List -->
+        <Grid Grid.Row="1">
+            <ScrollViewer Style="{StaticResource AppleScrollViewerStyle}">
+                <StackPanel x:Name="NotificationHistoryStack" Margin="0,0,4,0"/>
+            </ScrollViewer>
+
+            <!-- Empty State -->
+            <StackPanel x:Name="EmptyNotifHistoryPanel"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                <Path Data="{StaticResource GeomBellNotif}"
+                      Width="24" Height="24"
+                      Stretch="Uniform"
+                      Fill="#30FFFFFF"
+                      HorizontalAlignment="Center"
+                      Margin="0,0,0,6"/>
+                <TextBlock x:Name="EmptyNotifTitleText" Text="Belum Ada Notifikasi Sesi Ini"
+                           Foreground="#94A3B8"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           HorizontalAlignment="Center"/>
+                <TextBlock x:Name="EmptyNotifSubtitleText" Text="Notifikasi yang masuk akan otomatis dicatat di sini"
+                           Foreground="#64748B"
+                           FontSize="10"
+                           Margin="0,2,0,0"
+                           HorizontalAlignment="Center"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>

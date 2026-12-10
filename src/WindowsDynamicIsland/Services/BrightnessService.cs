@@ -7,7 +7,7 @@ namespace WindowsDynamicIsland.Services;
 /// Ultra-fast native Win32 kernel brightness controller via \\.\LCD DeviceIoControl,
 /// with automatic Dxva2.dll DDC/CI fallback for external desktop monitors.
 /// </summary>
-public sealed class BrightnessService
+public sealed class BrightnessService : IDisposable
 {
     private const uint GENERIC_READ = 0x80000000;
     private const uint GENERIC_WRITE = 0x40000000;
@@ -19,6 +19,11 @@ public sealed class BrightnessService
     private const uint IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS = 0x0023049C;
 
     private static readonly IntPtr INVALID_HANDLE_VALUE = new(-1);
+
+    private readonly object _lcdHandleLock = new();
+    private IntPtr _hLcd = INVALID_HANDLE_VALUE;
+    private DateTime _lcdRetryAfterUtc = DateTime.MinValue;
+    private bool _disposed;
 
     private int _lastKnownBrightness = -1;
     private int _lastPolledBrightness = -1;
@@ -58,9 +63,20 @@ public sealed class BrightnessService
         }
     }
 
-    public int GetBrightnessPercent()
+    private IntPtr EnsureLcdHandle()
     {
-        IntPtr hLcd = CreateFile(
+        if (_disposed) return INVALID_HANDLE_VALUE;
+        if (_hLcd != IntPtr.Zero && _hLcd != INVALID_HANDLE_VALUE)
+        {
+            return _hLcd;
+        }
+
+        if (DateTime.UtcNow < _lcdRetryAfterUtc)
+        {
+            return INVALID_HANDLE_VALUE;
+        }
+
+        IntPtr handle = CreateFile(
             @"\\.\LCD",
             GENERIC_READ | GENERIC_WRITE,
             FILE_SHARE_READ | FILE_SHARE_WRITE,
@@ -69,45 +85,74 @@ public sealed class BrightnessService
             0,
             IntPtr.Zero);
 
-        if (hLcd == IntPtr.Zero || hLcd == INVALID_HANDLE_VALUE)
+        if (handle == IntPtr.Zero || handle == INVALID_HANDLE_VALUE)
         {
-            if (TryGetDdcBrightness(out int ddcVal))
-            {
-                _lastKnownBrightness = ddcVal;
-                return ddcVal;
-            }
-            return _lastKnownBrightness >= 0 ? _lastKnownBrightness : 50;
+            _hLcd = INVALID_HANDLE_VALUE;
+            _lcdRetryAfterUtc = DateTime.UtcNow.AddSeconds(30);
+            return INVALID_HANDLE_VALUE;
         }
 
-        try
-        {
-            if (DeviceIoControlQuery(
-                hLcd,
-                IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS,
-                IntPtr.Zero,
-                0,
-                out var brightness,
-                (uint)Marshal.SizeOf<DISPLAY_BRIGHTNESS>(),
-                out _,
-                IntPtr.Zero))
-            {
-                int val = ResolveBrightnessFromPolicy(
-                    brightness.ucDisplayPolicy,
-                    brightness.ucACBrightness,
-                    brightness.ucDCBrightness,
-                    IsOnAcPower());
+        _hLcd = handle;
+        return _hLcd;
+    }
 
-                _lastKnownBrightness = Math.Clamp(val, 0, 100);
-                return _lastKnownBrightness;
+    private void ResetLcdHandle()
+    {
+        if (_hLcd != IntPtr.Zero && _hLcd != INVALID_HANDLE_VALUE)
+        {
+            try { CloseHandle(_hLcd); } catch { }
+        }
+        _hLcd = INVALID_HANDLE_VALUE;
+    }
+
+    public void Dispose()
+    {
+        lock (_lcdHandleLock)
+        {
+            _disposed = true;
+            ResetLcdHandle();
+        }
+    }
+
+    public int GetBrightnessPercent()
+    {
+        lock (_lcdHandleLock)
+        {
+            IntPtr hLcd = EnsureLcdHandle();
+            if (hLcd != IntPtr.Zero && hLcd != INVALID_HANDLE_VALUE)
+            {
+                try
+                {
+                    if (DeviceIoControlQuery(
+                        hLcd,
+                        IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS,
+                        IntPtr.Zero,
+                        0,
+                        out var brightness,
+                        (uint)Marshal.SizeOf<DISPLAY_BRIGHTNESS>(),
+                        out _,
+                        IntPtr.Zero))
+                    {
+                        int val = ResolveBrightnessFromPolicy(
+                            brightness.ucDisplayPolicy,
+                            brightness.ucACBrightness,
+                            brightness.ucDCBrightness,
+                            IsOnAcPower());
+
+                        _lastKnownBrightness = Math.Clamp(val, 0, 100);
+                        return _lastKnownBrightness;
+                    }
+                    else
+                    {
+                        // Handle may have been invalidated across display mode switch; reopen on next call
+                        ResetLcdHandle();
+                    }
+                }
+                catch
+                {
+                    ResetLcdHandle();
+                }
             }
-        }
-        catch
-        {
-            // Ignore hardware query error
-        }
-        finally
-        {
-            CloseHandle(hLcd);
         }
 
         if (TryGetDdcBrightness(out int ddcFallback))
@@ -125,50 +170,50 @@ public sealed class BrightnessService
         _suppressExternalNotifyUntilUtc = DateTime.UtcNow.AddMilliseconds(250);
         _lastPolledBrightness = clamped;
 
-        IntPtr hLcd = CreateFile(
-            @"\\.\LCD",
-            GENERIC_READ | GENERIC_WRITE,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            IntPtr.Zero,
-            OPEN_EXISTING,
-            0,
-            IntPtr.Zero);
+        bool setSucceeded = false;
+        lock (_lcdHandleLock)
+        {
+            IntPtr hLcd = EnsureLcdHandle();
+            if (hLcd != IntPtr.Zero && hLcd != INVALID_HANDLE_VALUE)
+            {
+                try
+                {
+                    var payload = new DISPLAY_BRIGHTNESS
+                    {
+                        ucDisplayPolicy = 3, // DISPLAYPOLICY_BOTH (AC & DC)
+                        ucACBrightness = (byte)clamped,
+                        ucDCBrightness = (byte)clamped
+                    };
 
-        if (hLcd == IntPtr.Zero || hLcd == INVALID_HANDLE_VALUE)
+                    if (DeviceIoControlSet(
+                        hLcd,
+                        IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS,
+                        ref payload,
+                        (uint)Marshal.SizeOf<DISPLAY_BRIGHTNESS>(),
+                        IntPtr.Zero,
+                        0,
+                        out _,
+                        IntPtr.Zero))
+                    {
+                        setSucceeded = true;
+                        _lastKnownBrightness = clamped;
+                    }
+                    else
+                    {
+                        ResetLcdHandle();
+                    }
+                }
+                catch
+                {
+                    ResetLcdHandle();
+                }
+            }
+        }
+
+        if (!setSucceeded)
         {
             TrySetDdcBrightness(clamped);
             _lastKnownBrightness = clamped;
-            return clamped;
-        }
-
-        try
-        {
-            var payload = new DISPLAY_BRIGHTNESS
-            {
-                ucDisplayPolicy = 3, // DISPLAYPOLICY_BOTH (AC & DC)
-                ucACBrightness = (byte)clamped,
-                ucDCBrightness = (byte)clamped
-            };
-
-            DeviceIoControlSet(
-                hLcd,
-                IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS,
-                ref payload,
-                (uint)Marshal.SizeOf<DISPLAY_BRIGHTNESS>(),
-                IntPtr.Zero,
-                0,
-                out _,
-                IntPtr.Zero);
-
-            _lastKnownBrightness = clamped;
-        }
-        catch
-        {
-            // Ignore set error
-        }
-        finally
-        {
-            CloseHandle(hLcd);
         }
 
         return _lastKnownBrightness;

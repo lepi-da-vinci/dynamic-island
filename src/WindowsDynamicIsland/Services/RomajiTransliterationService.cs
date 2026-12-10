@@ -11,24 +11,26 @@ namespace WindowsDynamicIsland.Services;
 /// </summary>
 public static partial class RomajiTransliterationService
 {
-    // Korean Hangul Syllable Components (Revised Romanization of Korean)
-    private static readonly string[] HangulInitials =
+    // Lazy-initialized nested table holder so Latin/Indonesian songs allocate ZERO CJK/Kana/Cyrillic dictionaries.
+    private static class Tables
+    {
+        internal static readonly string[] HangulInitials =
     [
         "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h"
     ];
 
-    private static readonly string[] HangulMedials =
+        internal static readonly string[] HangulMedials =
     [
         "a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we", "wi", "yu", "eu", "ui", "i"
     ];
 
-    private static readonly string[] HangulFinals =
+        internal static readonly string[] HangulFinals =
     [
         "", "k", "k", "k", "n", "n", "n", "t", "l", "l", "l", "l", "l", "l", "l", "l", "m", "p", "p", "t", "t", "ng", "t", "t", "k", "t", "p", "t"
     ];
 
     // Japanese Digraphs / Combo Kana (Hiragana & Katakana)
-    private static readonly (string Kana, string Romaji)[] JapaneseCombos =
+        internal static readonly (string Kana, string Romaji)[] JapaneseCombos =
     [
         ("きゃ", "kya"), ("きゅ", "kyu"), ("きょ", "kyo"),
         ("しゃ", "sha"), ("しゅ", "shu"), ("しょ", "sho"),
@@ -62,7 +64,7 @@ public static partial class RomajiTransliterationService
     ];
 
     // Single Kana mapping (Hiragana & Katakana)
-    private static readonly Dictionary<char, string> SingleKanaMap = new()
+        internal static readonly Dictionary<char, string> SingleKanaMap = new()
     {
         // Hiragana
         ['あ'] = "a", ['い'] = "i", ['う'] = "u", ['え'] = "e", ['お'] = "o",
@@ -107,7 +109,7 @@ public static partial class RomajiTransliterationService
     };
 
     // Cyrillic mapping
-    private static readonly Dictionary<char, string> CyrillicMap = new()
+        internal static readonly Dictionary<char, string> CyrillicMap = new()
     {
         ['а'] = "a", ['б'] = "b", ['в'] = "v", ['г'] = "g", ['д'] = "d",
         ['е'] = "e", ['ё'] = "yo", ['ж'] = "zh", ['з'] = "z", ['и'] = "i",
@@ -127,7 +129,7 @@ public static partial class RomajiTransliterationService
 
     // Common lyric multi-character phrases & compound words mapped directly to spaced Romaji.
     // Ordered strictly from longest to shortest match.
-    private static readonly (string Phrase, string Romaji)[] CommonPhrases =
+        internal static readonly (string Phrase, string Romaji)[] CommonPhrases =
     [
         ("間違ってないだろ", "machigatte nai daro"),
         ("間違ってないよな", "machigatte nai yo na"),
@@ -451,7 +453,7 @@ public static partial class RomajiTransliterationService
     ];
 
     // Common particles and grammatical markers mapped with spaces so words are properly segmented.
-    private static readonly (string Marker, string SpacedRomaji)[] CommonMarkers =
+        internal static readonly (string Marker, string SpacedRomaji)[] CommonMarkers =
     [
         ("って", " tte "),
         ("から", " kara "),
@@ -496,7 +498,7 @@ public static partial class RomajiTransliterationService
     ];
 
     // Single Kanji dictionary covering frequent individual characters to guarantee zero raw Kanji in output.
-    private static readonly Dictionary<char, string> SingleKanjiMap = new()
+        internal static readonly Dictionary<char, string> SingleKanjiMap = new()
     {
         ['僕'] = "boku", ['君'] = "kimi", ['私'] = "watashi", ['俺'] = "ore",
         ['誰'] = "dare", ['何'] = "nani", ['今'] = "ima", ['日'] = "hi",
@@ -569,6 +571,7 @@ public static partial class RomajiTransliterationService
         ['解'] = "to", ['交'] = "maji", ['通'] = "kayo", ['過'] = "su",
         ['越'] = "ko", ['超'] = "ko", ['満'] = "mi", ['欠'] = "ka"
     };
+    }
 
     /// <summary>
     /// Checks whether the text contains characters from Japanese, Korean, CJK, or Cyrillic scripts.
@@ -733,7 +736,9 @@ public static partial class RomajiTransliterationService
         }
     }
 
-    private static readonly Dictionary<char, string> MandarinPinyinMap = new()
+    private static class MandarinTables
+    {
+        internal static readonly Dictionary<char, string> PinyinMap = new()
     {
         ['我'] = "wo", ['你'] = "ni", ['他'] = "ta", ['她'] = "ta", ['它'] = "ta", ['们'] = "men",
         ['的'] = "de", ['是'] = "shi", ['不'] = "bu", ['了'] = "le", ['在'] = "zai", ['有'] = "you",
@@ -768,6 +773,7 @@ public static partial class RomajiTransliterationService
         ['满'] = "man", ['热'] = "re", ['冷'] = "leng", ['暖'] = "nuan", ['凉'] = "liang",
         ['永'] = "yong"
     };
+    }
 
     private static string? TryTransliterateMandarin(string text)
     {
@@ -780,7 +786,7 @@ public static partial class RomajiTransliterationService
             if (c >= 0x4E00 && c <= 0x9FFF)
             {
                 cjkCount++;
-                if (MandarinPinyinMap.TryGetValue(c, out string? pinyin))
+                if (MandarinTables.PinyinMap.TryGetValue(c, out string? pinyin))
                 {
                     matchedCount++;
                     sb.Append(' ');
@@ -810,7 +816,7 @@ public static partial class RomajiTransliterationService
         string working = text;
 
         // Stage 1: Replace multi-character compounds and phrases (longest to shortest)
-        foreach (var (phrase, romaji) in CommonPhrases)
+        foreach (var (phrase, romaji) in Tables.CommonPhrases)
         {
             if (working.Contains(phrase, StringComparison.Ordinal))
             {
@@ -821,7 +827,7 @@ public static partial class RomajiTransliterationService
         // Stage 2: Separate common Japanese particles and grammatical markers (never split immediately after sokuon っ/ッ)
         if (applyMarkers)
         {
-            foreach (var (marker, spacedRomaji) in CommonMarkers)
+            foreach (var (marker, spacedRomaji) in Tables.CommonMarkers)
             {
                 if (working.Contains(marker, StringComparison.Ordinal))
                 {
@@ -846,7 +852,7 @@ public static partial class RomajiTransliterationService
         var sbKanji = new StringBuilder(working.Length * 2);
         foreach (char c in working)
         {
-            if (SingleKanjiMap.TryGetValue(c, out var kRomaji))
+            if (Tables.SingleKanjiMap.TryGetValue(c, out var kRomaji))
             {
                 sbKanji.Append(' ');
                 sbKanji.Append(kRomaji);
@@ -895,11 +901,11 @@ public static partial class RomajiTransliterationService
                 int medial = (sIndex % (21 * 28)) / 28;
                 int final = sIndex % 28;
 
-                sb.Append(HangulInitials[initial]);
-                sb.Append(HangulMedials[medial]);
+                sb.Append(Tables.HangulInitials[initial]);
+                sb.Append(Tables.HangulMedials[medial]);
                 if (final > 0)
                 {
-                    sb.Append(HangulFinals[final]);
+                    sb.Append(Tables.HangulFinals[final]);
                 }
                 sb.Append(' ');
                 i++;
@@ -911,7 +917,7 @@ public static partial class RomajiTransliterationService
             {
                 string pair = text.Substring(i, 2);
                 string? matchedCombo = null;
-                foreach (var combo in JapaneseCombos)
+                foreach (var combo in Tables.JapaneseCombos)
                 {
                     if (pair == combo.Kana)
                     {
@@ -932,7 +938,7 @@ public static partial class RomajiTransliterationService
             // 3. Small tsu (sokuon: っ / ッ) doubles next consonant
             if (c == 'っ' || c == 'ッ')
             {
-                if (i + 1 < text.Length && SingleKanaMap.TryGetValue(text[i + 1], out var nextRomaji) && nextRomaji.Length > 0)
+                if (i + 1 < text.Length && Tables.SingleKanaMap.TryGetValue(text[i + 1], out var nextRomaji) && nextRomaji.Length > 0)
                 {
                     sb.Append(nextRomaji[0]);
                 }
@@ -949,7 +955,7 @@ public static partial class RomajiTransliterationService
             }
 
             // 5. Single Kana (Hiragana / Katakana)
-            if (SingleKanaMap.TryGetValue(c, out var romaji))
+            if (Tables.SingleKanaMap.TryGetValue(c, out var romaji))
             {
                 sb.Append(romaji);
                 lastVowel = romaji[^1];
@@ -958,7 +964,7 @@ public static partial class RomajiTransliterationService
             }
 
             // 6. Cyrillic
-            if (CyrillicMap.TryGetValue(c, out var cyr))
+            if (Tables.CyrillicMap.TryGetValue(c, out var cyr))
             {
                 sb.Append(cyr);
                 i++;

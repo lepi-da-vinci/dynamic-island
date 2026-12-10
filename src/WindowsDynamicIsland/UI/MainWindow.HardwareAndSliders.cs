@@ -529,7 +529,7 @@ public partial class MainWindow
     private void OnHeaderWifiClick(object sender, RoutedEventArgs e)
     {
         SwitchToTab(IslandDashboardTab.Wifi);
-        _ = RefreshWifiTabUiAsync(triggerScan: true);
+        _ = EnsureWifiTabLoaded().RefreshAsync(triggerScan: true);
     }
 
     private void OnHeaderWifiRightClick(object sender, MouseButtonEventArgs e)

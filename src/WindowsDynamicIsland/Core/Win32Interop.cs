@@ -157,11 +157,11 @@ public static class Win32Interop
             return true;
         }
 
-        // 2. Check Foreground Window process & class name (cached per HWND / 120ms for zero overhead)
+        // 2. Check Foreground Window process & class name (cached per HWND — an HWND never changes its owning process)
         IntPtr fg = GetForegroundWindow();
         if (fg != IntPtr.Zero)
         {
-            if (fg == _lastCheckedFgHwnd && (nowTick - _lastCheckedFgTick) < 120)
+            if (fg == _lastCheckedFgHwnd)
             {
                 if (_lastCheckedFgIsScreenshot) return true;
             }
@@ -191,8 +191,11 @@ public static class Win32Interop
             GetWindowThreadProcessId(hWnd, out uint pid);
             if (pid == 0) return false;
 
-            using var proc = System.Diagnostics.Process.GetProcessById((int)pid);
-            string name = proc.ProcessName;
+            // Fast native OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION) instead of heavy Process.GetProcessById
+            string? exePath = GetProcessExecutablePath((int)pid);
+            if (string.IsNullOrEmpty(exePath)) return false;
+
+            string name = System.IO.Path.GetFileNameWithoutExtension(exePath);
             if (string.IsNullOrEmpty(name)) return false;
 
             return name.Equals("ScreenClippingHost", StringComparison.OrdinalIgnoreCase) ||
@@ -258,8 +261,24 @@ public static class Win32Interop
     [DllImport("shcore.dll")]
     private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
+    private static IReadOnlyList<MonitorBoundsInfo>? _cachedMonitors;
+    private static long _cachedMonitorsTick;
+
+    public static void InvalidateMonitorCache()
+    {
+        _cachedMonitors = null;
+        _cachedMonitorsTick = 0;
+    }
+
     public static IReadOnlyList<MonitorBoundsInfo> GetAllMonitors()
     {
+        long now = Environment.TickCount64;
+        var cached = _cachedMonitors;
+        if (cached != null && (now - _cachedMonitorsTick) < 30_000)
+        {
+            return cached;
+        }
+
         var list = new List<MonitorBoundsInfo>();
         try
         {
@@ -293,11 +312,18 @@ public static class Win32Interop
         }
 
         // Keep primary first, then left-to-right physical order
-        return list
+        var ordered = list
             .OrderByDescending(m => m.IsPrimary)
             .ThenBy(m => m.BoundsPx.Left)
             .ThenBy(m => m.BoundsPx.Top)
             .ToList();
+
+        if (ordered.Count > 0)
+        {
+            _cachedMonitors = ordered;
+            _cachedMonitorsTick = now;
+        }
+        return ordered;
     }
 
     public static MonitorBoundsInfo? ResolveTargetMonitor(string mode)
@@ -308,9 +334,9 @@ public static class Win32Interop
         if (string.Equals(mode, "FollowCursor", StringComparison.OrdinalIgnoreCase) &&
             GetCursorPos(out var pt))
         {
-            IntPtr cursorMon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
-            var matched = monitors.FirstOrDefault(m => m.HMonitor == cursorMon);
-            if (matched != null) return matched;
+            IntPtr hCursorMon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+            var hit = monitors.FirstOrDefault(m => m.HMonitor == hCursorMon);
+            if (hit != null) return hit;
         }
 
         if (string.Equals(mode, "Monitor2", StringComparison.OrdinalIgnoreCase) && monitors.Count >= 2)

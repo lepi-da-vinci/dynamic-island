@@ -20,6 +20,18 @@ namespace WindowsDynamicIsland.UI;
 /// </summary>
 public partial class MainWindow
 {
+    private double _lastGeomLeft = double.NaN;
+    private double _lastGeomRight = double.NaN;
+    private double _lastGeomTop = double.NaN;
+    private double _lastGeomBodyWidth = double.NaN;
+    private double _lastGeomHeight = double.NaN;
+    private double _lastGeomBottomRadius = double.NaN;
+    private double _lastGeomTopEarRadius = double.NaN;
+    private double _lastGeomGlowOpacity = double.NaN;
+    private double _lastGeomLeftWingW = double.NaN;
+    private double _lastGeomRightWingW = double.NaN;
+    private bool _lastGeomIsPunchHole;
+
     private void EnsureRenderLoopRunning()
     {
         if (_isRenderLoopAttached) return;
@@ -30,6 +42,7 @@ public partial class MainWindow
 
     private void StopRenderLoop()
     {
+        _audioService.SetVisualizerLoopbackActive(false);
         if (!_isRenderLoopAttached) return;
         CompositionTarget.Rendering -= OnCompositionTargetRendering;
         _isRenderLoopAttached = false;
@@ -109,27 +122,60 @@ public partial class MainWindow
             double topEarRadius = Math.Clamp(_morph.TopEarRadius.Current, 0, height * 0.55);
 
             double contentLeft = (MasterGridWidth - bodyWidth) / 2.0;
-            IslandBorder.Margin = new Thickness(contentLeft, yTop, 0, 0);
-            IslandBorder.Width = bodyWidth;
-            IslandBorder.Height = height;
-
-            double wingY = Math.Max(0.0, yTop + (height - 120.0) / 2.0);
-            LeftWingContainer.Margin = new Thickness(contentLeft - 56.0, wingY, 0, 0);
-            RightWingContainer.Margin = new Thickness(contentLeft + bodyWidth, wingY, 0, 0);
-
             double xLeftBody = contentLeft - _leftWingWidth;
             double xRightBody = contentLeft + bodyWidth + _rightWingWidth;
+            double glowOpacity = Math.Clamp(_morph.GlowOpacity.Current * _settingsService.GlowIntensity, 0.0, 1.0);
 
-            AmbientGlowBorder.Margin = new Thickness(xLeftBody, yTop, 0, 0);
-            AmbientGlowBorder.Width = Math.Max(10, xRightBody - xLeftBody);
-            AmbientGlowBorder.Height = height;
-            AmbientGlowBorder.CornerRadius = isPunchHole
-                ? new CornerRadius(bottomRadius)
-                : new CornerRadius(0, 0, bottomRadius, bottomRadius);
-            AmbientGlowBorder.Opacity = Math.Clamp(_morph.GlowOpacity.Current * _settingsService.GlowIntensity, 0.0, 1.0);
+            bool geometryChanged =
+                double.IsNaN(_lastGeomLeft) ||
+                Math.Abs(xLeftBody - _lastGeomLeft) >= 0.04 ||
+                Math.Abs(xRightBody - _lastGeomRight) >= 0.04 ||
+                Math.Abs(yTop - _lastGeomTop) >= 0.04 ||
+                Math.Abs(bodyWidth - _lastGeomBodyWidth) >= 0.04 ||
+                Math.Abs(height - _lastGeomHeight) >= 0.04 ||
+                Math.Abs(bottomRadius - _lastGeomBottomRadius) >= 0.04 ||
+                Math.Abs(topEarRadius - _lastGeomTopEarRadius) >= 0.04 ||
+                Math.Abs(_leftWingWidth - _lastGeomLeftWingW) >= 0.04 ||
+                Math.Abs(_rightWingWidth - _lastGeomRightWingW) >= 0.04 ||
+                isPunchHole != _lastGeomIsPunchHole;
 
-            UpdateUnifiedNotchGeometry(xLeftBody, xRightBody, yTop, height, bottomRadius, topEarRadius, isPunchHole);
-            UpdateWindowClickThroughState();
+            if (geometryChanged)
+            {
+                _lastGeomLeft = xLeftBody;
+                _lastGeomRight = xRightBody;
+                _lastGeomTop = yTop;
+                _lastGeomBodyWidth = bodyWidth;
+                _lastGeomHeight = height;
+                _lastGeomBottomRadius = bottomRadius;
+                _lastGeomTopEarRadius = topEarRadius;
+                _lastGeomLeftWingW = _leftWingWidth;
+                _lastGeomRightWingW = _rightWingWidth;
+                _lastGeomIsPunchHole = isPunchHole;
+
+                IslandBorder.Margin = new Thickness(contentLeft, yTop, 0, 0);
+                IslandBorder.Width = bodyWidth;
+                IslandBorder.Height = height;
+
+                double wingY = Math.Max(0.0, yTop + (height - 120.0) / 2.0);
+                LeftWingContainer.Margin = new Thickness(contentLeft - 56.0, wingY, 0, 0);
+                RightWingContainer.Margin = new Thickness(contentLeft + bodyWidth, wingY, 0, 0);
+
+                AmbientGlowBorder.Margin = new Thickness(xLeftBody, yTop, 0, 0);
+                AmbientGlowBorder.Width = Math.Max(10, xRightBody - xLeftBody);
+                AmbientGlowBorder.Height = height;
+                AmbientGlowBorder.CornerRadius = isPunchHole
+                    ? new CornerRadius(bottomRadius)
+                    : new CornerRadius(0, 0, bottomRadius, bottomRadius);
+
+                UpdateUnifiedNotchGeometry(xLeftBody, xRightBody, yTop, height, bottomRadius, topEarRadius, isPunchHole);
+                UpdateWindowClickThroughState();
+            }
+
+            if (double.IsNaN(_lastGeomGlowOpacity) || Math.Abs(glowOpacity - _lastGeomGlowOpacity) >= 0.005)
+            {
+                _lastGeomGlowOpacity = glowOpacity;
+                AmbientGlowBorder.Opacity = glowOpacity;
+            }
 
             bool isCompactMedia =
                 _stateMachine.CurrentState == IslandVisualState.CompactMedia &&
@@ -167,6 +213,14 @@ public partial class MainWindow
                         _expWaveRectangles[i].Height = _spectrumHeights[i];
                     }
                 }
+                else
+                {
+                    _audioService.SetVisualizerLoopbackActive(false);
+                }
+            }
+            else
+            {
+                _audioService.SetVisualizerLoopbackActive(false);
             }
 
             bool wingsActive = Math.Abs(_targetLeftWingWidth - _leftWingWidth) > 0.05 ||

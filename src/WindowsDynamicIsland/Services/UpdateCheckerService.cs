@@ -39,6 +39,14 @@ public sealed class UpdateCheckerService : IDisposable
         Timeout = TimeSpan.FromSeconds(10)
     };
 
+    private static readonly HttpClient DownloadHttp = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    })
+    {
+        Timeout = Timeout.InfiniteTimeSpan
+    };
+
     private System.Threading.Timer? _periodicTimer;
     private bool _hasEmittedInitialToast;
 
@@ -213,10 +221,11 @@ public sealed class UpdateCheckerService : IDisposable
 
             onProgress?.Invoke(2, loc.Format("Updater_Downloading", 0));
 
-            using (var dlClient = new HttpClient { Timeout = TimeSpan.FromMinutes(8) })
             {
-                dlClient.DefaultRequestHeaders.UserAgent.ParseAdd($"WindowsDynamicIsland/{AppInstallerService.AppVersion}");
-                using var response = await dlClient.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead);
+                using var req = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
+                req.Headers.UserAgent.ParseAdd($"WindowsDynamicIsland/{AppInstallerService.AppVersion}");
+                using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(8));
+                using var response = await DownloadHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
                 response.EnsureSuccessStatusCode();
 
                 long totalBytes = response.Content.Headers.ContentLength ?? -1L;
@@ -252,9 +261,12 @@ public sealed class UpdateCheckerService : IDisposable
             if (!string.IsNullOrWhiteSpace(LastResult.Sha256AssetUrl))
             {
                 onProgress?.Invoke(78, en ? "Verifying SHA-256 package signature..." : "Memverifikasi tanda tangan paket SHA-256...");
-                using var shaClient = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-                shaClient.DefaultRequestHeaders.UserAgent.ParseAdd($"WindowsDynamicIsland/{AppInstallerService.AppVersion}");
-                string expectedContent = await shaClient.GetStringAsync(LastResult.Sha256AssetUrl);
+                using var shaReq = new HttpRequestMessage(HttpMethod.Get, LastResult.Sha256AssetUrl);
+                shaReq.Headers.UserAgent.ParseAdd($"WindowsDynamicIsland/{AppInstallerService.AppVersion}");
+                using var shaCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                using var shaResp = await DownloadHttp.SendAsync(shaReq, shaCts.Token);
+                shaResp.EnsureSuccessStatusCode();
+                string expectedContent = await shaResp.Content.ReadAsStringAsync(shaCts.Token);
                 string expectedHex = expectedContent.Trim().Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
                 if (expectedHex.Length == 64)
                 {

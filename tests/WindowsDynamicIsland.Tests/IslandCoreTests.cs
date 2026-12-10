@@ -248,4 +248,55 @@ public sealed class IslandCoreTests
         Assert.Equal(2, HardwareTelemetryService.ParseAsusBacklightLevel(0x00158002u));
         Assert.Equal(3, HardwareTelemetryService.ParseAsusBacklightLevel(0x00158003u));
     }
+
+    [Fact]
+    public void Win32Interop_GetAllMonitors_CachesAndInvalidatesCleanly()
+    {
+        Win32Interop.InvalidateMonitorCache();
+        var first = Win32Interop.GetAllMonitors();
+        var second = Win32Interop.GetAllMonitors();
+
+        Assert.NotEmpty(first);
+        Assert.Same(first, second);
+
+        Win32Interop.InvalidateMonitorCache();
+        var refreshed = Win32Interop.GetAllMonitors();
+        Assert.NotEmpty(refreshed);
+        Assert.NotSame(first, refreshed);
+        Assert.Equal(first.Count, refreshed.Count);
+    }
+
+    [Fact]
+    public void RomajiTransliterationService_LazyTables_ReturnsNullForLatinAndTransliteratesCjk()
+    {
+        Assert.Null(RomajiTransliterationService.Transliterate("Selamat pagi dunia 123"));
+        Assert.Null(RomajiTransliterationService.Transliterate("   "));
+
+        string? jp = RomajiTransliterationService.Transliterate("ありがとう");
+        Assert.False(string.IsNullOrWhiteSpace(jp));
+        Assert.Contains("arigatou", jp.Replace(" ", string.Empty), StringComparison.OrdinalIgnoreCase);
+
+        string? kr = RomajiTransliterationService.Transliterate("안녕");
+        Assert.False(string.IsNullOrWhiteSpace(kr));
+
+        string? zh = RomajiTransliterationService.Transliterate("你好");
+        Assert.False(string.IsNullOrWhiteSpace(zh));
+    }
+
+    [Fact]
+    public void AudioAndBrightnessServices_DisposeAndLoopbackToggle_AreIdempotent()
+    {
+        using var brightness = new BrightnessService();
+        int initialBrightness = brightness.GetBrightnessPercent();
+        Assert.InRange(initialBrightness, 0, 100);
+        brightness.Dispose();
+        brightness.Dispose();
+
+        using var audio = new AudioService();
+        audio.SetVisualizerLoopbackActive(false);
+        audio.SetVisualizerLoopbackActive(true);
+        audio.SetVisualizerLoopbackActive(false);
+        audio.Dispose();
+        audio.Dispose();
+    }
 }

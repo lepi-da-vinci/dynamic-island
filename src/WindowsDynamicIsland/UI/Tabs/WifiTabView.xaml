@@ -1,0 +1,228 @@
+<UserControl x:Class="WindowsDynamicIsland.UI.Tabs.WifiTabView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:svc="clr-namespace:WindowsDynamicIsland.Services"
+             Height="190">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header Bar: Icon, Title, Status Badge, Scan, Win Settings, Master Toggle -->
+        <Grid Grid.Row="0" Margin="2,0,2,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <Path x:Name="WifiTabHeaderIcon"
+                      Data="{StaticResource GeomWifi}"
+                      Width="12.5" Height="12.5"
+                      Stretch="Uniform"
+                      Fill="#38BDF8"
+                      Margin="0,0,6,0"
+                      VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding [Wifi_TabTitle], Source={x:Static svc:LocalizationService.Instance}}"
+                           Foreground="#F8FAFC"
+                           FontSize="12"
+                           FontWeight="Bold"
+                           VerticalAlignment="Center"/>
+                <Border x:Name="WifiStatusBadgeBorder"
+                        Background="#2038BDF8"
+                        BorderBrush="#3538BDF8"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="6,1.5"
+                        Margin="8,0,0,0"
+                        VerticalAlignment="Center">
+                    <TextBlock x:Name="WifiStatusBadgeText"
+                               Text="Siap"
+                               Foreground="#38BDF8"
+                               FontSize="9.5"
+                               FontWeight="SemiBold"/>
+                </Border>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="WifiScanBtn"
+                        Style="{StaticResource IslandIconButtonStyle}"
+                        Padding="6,4"
+                        Margin="0,0,5,0"
+                        ToolTip="Pindai Ulang Jaringan Wi-Fi"
+                        Click="OnWifiRefreshScanClick">
+                    <Path Data="{StaticResource GeomRefresh}" Width="10.5" Height="10.5" Stretch="Uniform" Fill="#94A3B8"/>
+                </Button>
+                <Button Style="{StaticResource IslandIconButtonStyle}"
+                        Padding="6,4"
+                        Margin="0,0,7,0"
+                        ToolTip="{Binding [Wifi_OpenWinSettingsTip], Source={x:Static svc:LocalizationService.Instance}}"
+                        Click="OnWifiOpenWindowsSettingsClick">
+                    <Path Data="{StaticResource GeomSettingsGear}" Width="10.5" Height="10.5" Stretch="Uniform" Fill="#94A3B8"/>
+                </Button>
+                <CheckBox x:Name="WifiMasterToggleCheck"
+                          Style="{StaticResource AppleToggleSwitchStyle}"
+                          IsChecked="True"
+                          VerticalAlignment="Center"
+                          Click="OnWifiMasterToggleClick"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- Main Wi-Fi List + Inline Password Prompt Overlay -->
+        <Grid Grid.Row="1">
+            <Border Background="#0EFFFFFF"
+                    BorderBrush="#1CFFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="13"
+                    Padding="8,6">
+                <ScrollViewer Style="{StaticResource AppleScrollViewerStyle}"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="WifiNetworksStack" Margin="0,0,4,0"/>
+                </ScrollViewer>
+            </Border>
+
+            <!-- Radio Off / Empty State -->
+            <StackPanel x:Name="EmptyWifiPanel"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                <Path x:Name="EmptyWifiIconPath"
+                      Data="{StaticResource GeomWifiOff}"
+                      Width="24" Height="24"
+                      Stretch="Uniform"
+                      Fill="#38FFFFFF"
+                      HorizontalAlignment="Center"
+                      Margin="0,0,0,6"/>
+                <TextBlock x:Name="EmptyWifiTitleText"
+                           Text="Wi-Fi Nonaktif"
+                           Foreground="#94A3B8"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           HorizontalAlignment="Center"/>
+                <Button x:Name="EmptyWifiActionBtn"
+                        Style="{StaticResource IslandIconButtonStyle}"
+                        Padding="10,4"
+                        Margin="0,6,0,0"
+                        HorizontalAlignment="Center"
+                        Click="OnWifiEmptyActionClick">
+                    <TextBlock x:Name="EmptyWifiActionText"
+                               Text="Aktifkan Wi-Fi"
+                               Foreground="#38BDF8"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"/>
+                </Button>
+            </StackPanel>
+
+            <!-- Inline Password Prompt Overlay for Unsaved Secured SSIDs -->
+            <Border x:Name="WifiPasswordOverlay"
+                    Panel.ZIndex="8"
+                    Background="#F409090D"
+                    BorderBrush="#3538BDF8"
+                    BorderThickness="1"
+                    CornerRadius="13"
+                    Padding="12,10"
+                    Visibility="Collapsed">
+                <Grid VerticalAlignment="Center">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,8">
+                        <Path Data="{StaticResource GeomLock}" Width="11" Height="11" Stretch="Uniform" Fill="#38BDF8" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="WifiPasswordTargetText"
+                                   Text="SSID"
+                                   Foreground="#F8FAFC"
+                                   FontSize="12"
+                                   FontWeight="Bold"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <Border Grid.Row="1"
+                            Background="#16FFFFFF"
+                            BorderBrush="#2CFFFFFF"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="9,4,5,4"
+                            Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0">
+                                <TextBlock x:Name="WifiPasswordPlaceholder"
+                                           Text="{Binding [Wifi_PasswordHint], Source={x:Static svc:LocalizationService.Instance}}"
+                                           Foreground="#64748B"
+                                           FontSize="11"
+                                           VerticalAlignment="Center"
+                                           IsHitTestVisible="False"/>
+                                <PasswordBox x:Name="WifiPasswordInputBox"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             Foreground="#F8FAFC"
+                                             CaretBrush="#38BDF8"
+                                             FontSize="11.5"
+                                             VerticalAlignment="Center"
+                                             PasswordChanged="OnWifiPasswordChanged"
+                                             KeyDown="OnWifiPasswordKeyDown"/>
+                                <TextBox x:Name="WifiPasswordVisibleBox"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         Foreground="#F8FAFC"
+                                         CaretBrush="#38BDF8"
+                                         FontSize="11.5"
+                                         VerticalAlignment="Center"
+                                         Visibility="Collapsed"
+                                         TextChanged="OnWifiVisiblePasswordTextChanged"
+                                         KeyDown="OnWifiPasswordKeyDown"/>
+                            </Grid>
+                            <Button x:Name="WifiPasswordEyeBtn"
+                                    Grid.Column="1"
+                                    Style="{StaticResource IslandIconButtonStyle}"
+                                    Padding="6,4"
+                                    Margin="4,0,0,0"
+                                    VerticalAlignment="Center"
+                                    ToolTip="{Binding [Wifi_ShowPwdTip], Source={x:Static svc:LocalizationService.Instance}}"
+                                    Click="OnWifiPasswordEyeClick">
+                                <Path x:Name="WifiPasswordEyeIcon"
+                                      Data="{StaticResource GeomEye}"
+                                      Width="12.5" Height="12.5"
+                                      Stretch="Uniform"
+                                      Fill="#94A3B8"/>
+                            </Button>
+                        </Grid>
+                    </Border>
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="WifiPasswordErrorText"
+                                   Grid.Column="0"
+                                   Foreground="#FB7185"
+                                   FontSize="10"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   Visibility="Collapsed"/>
+                        <Button Grid.Column="1"
+                                Style="{StaticResource IslandIconButtonStyle}"
+                                Padding="10,4"
+                                Margin="0,0,6,0"
+                                Click="OnWifiPasswordCancelClick">
+                            <TextBlock Text="{Binding [Wifi_CancelBtn], Source={x:Static svc:LocalizationService.Instance}}" Foreground="#94A3B8" FontSize="10.5" FontWeight="SemiBold"/>
+                        </Button>
+                        <Button Grid.Column="2"
+                                Style="{StaticResource IslandIconButtonStyle}"
+                                Background="#2838BDF8"
+                                BorderBrush="#5538BDF8"
+                                Padding="11,4"
+                                Click="OnWifiPasswordSubmitClick">
+                            <TextBlock Text="{Binding [Wifi_ConnectBtn], Source={x:Static svc:LocalizationService.Instance}}" Foreground="#F8FAFC" FontSize="10.5" FontWeight="Bold"/>
+                        </Button>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

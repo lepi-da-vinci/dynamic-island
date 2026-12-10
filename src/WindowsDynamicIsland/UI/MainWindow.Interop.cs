@@ -177,6 +177,7 @@ public partial class MainWindow
             _repositionCts?.Dispose();
             var cts = new CancellationTokenSource();
             _repositionCts = cts;
+            CancellationToken token = cts.Token;
 
             // 1. Reposition immediately
             PositionTopCenter();
@@ -184,22 +185,28 @@ public partial class MainWindow
             // 2. Delayed multi-phase reposition to catch OS video mode settling (e.g. after exiting exclusive fullscreen games)
             _ = Task.Run(async () =>
             {
-                int[] delays = [150, 400, 1000, 2500];
-                foreach (int delay in delays)
+                try
                 {
-                    if (cts.Token.IsCancellationRequested) return;
-                    await Task.Delay(delay, cts.Token).ConfigureAwait(false);
-                    if (cts.Token.IsCancellationRequested) return;
-
-                    await Dispatcher.InvokeAsync(() =>
+                    int[] delays = [150, 400, 1000, 2500];
+                    foreach (int delay in delays)
                     {
-                        if (!cts.Token.IsCancellationRequested)
+                        if (token.IsCancellationRequested) return;
+                        await Task.Delay(delay, token).ConfigureAwait(false);
+                        if (token.IsCancellationRequested) return;
+
+                        await Dispatcher.InvokeAsync(() =>
                         {
-                            PositionTopCenter();
-                        }
-                    });
+                            if (!token.IsCancellationRequested)
+                            {
+                                PositionTopCenter();
+                            }
+                        });
+                    }
                 }
-            }, cts.Token);
+                catch (OperationCanceledException)
+                {
+                }
+            }, token);
         }
         catch (Exception ex)
         {
@@ -210,6 +217,7 @@ public partial class MainWindow
     private void OnDpiChanged(object? sender, DpiChangedEventArgs e)
     {
         AppLogger.LogInfo("WindowLifecycle", $"DpiChanged event fired: {e.NewDpi.DpiScaleX}x{e.NewDpi.DpiScaleY} -> Scheduling reposition.");
+        Win32Interop.InvalidateMonitorCache();
         ScheduleDebouncedReposition();
     }
 
@@ -349,11 +357,13 @@ public partial class MainWindow
             int dispW = lParam.ToInt32() & 0xFFFF;
             int dispH = (lParam.ToInt32() >> 16) & 0xFFFF;
             AppLogger.LogInfo("WndProc", $"WM_DISPLAYCHANGE received: {dispW}x{dispH} -> Scheduling reposition.");
+            Win32Interop.InvalidateMonitorCache();
             ScheduleDebouncedReposition();
         }
         else if (msg == Win32Interop.WM_DPICHANGED)
         {
             AppLogger.LogInfo("WndProc", "WM_DPICHANGED received -> Scheduling reposition.");
+            Win32Interop.InvalidateMonitorCache();
             RefreshCachedDpi();
             ScheduleDebouncedReposition();
         }
@@ -734,8 +744,6 @@ public partial class MainWindow
             _targetRightWingWidth = 0.0;
         }
 
-        UpdateSideWingVisuals();
-
         if (_targetLeftWingWidth > 0 || _targetRightWingWidth > 0 || _leftWingWidth > 0.01 || _rightWingWidth > 0.01)
         {
             EnsureRenderLoopRunning();
@@ -847,10 +855,16 @@ public partial class MainWindow
         catch { }
     }
 
+    private List<IslandDashboardTab>? _cachedEnabledTabs;
+
+    private void InvalidateEnabledTabsCache() => _cachedEnabledTabs = null;
+
     private List<IslandDashboardTab> GetEnabledTabs()
     {
+        if (_cachedEnabledTabs != null) return _cachedEnabledTabs;
+
         var order = _settingsService.GetNormalizedTabOrder();
-        var list = new List<IslandDashboardTab>(9);
+        var list = new List<IslandDashboardTab>(10);
         foreach (string key in order)
         {
             switch (key)
@@ -878,6 +892,7 @@ public partial class MainWindow
             }
         }
         if (list.Count == 0) list.Add(IslandDashboardTab.MediaLyrics);
+        _cachedEnabledTabs = list;
         return list;
     }
 

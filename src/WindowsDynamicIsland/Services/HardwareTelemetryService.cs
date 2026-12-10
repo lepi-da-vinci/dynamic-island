@@ -575,6 +575,20 @@ public sealed class HardwareTelemetryService : IDisposable
     private bool? _lastTouchpadEnabled;
     private int? _lastKeyboardBacklightLevel;
     private bool? _asusAtkAvailable;
+    private IntPtr _hAtk = new(-1);
+    private RegistryKey? _touchpadStatusKey;
+    private bool _touchpadKeyAttempted;
+    private readonly byte[] _atkKbdInBuf = BuildAtkKbdQueryBuffer();
+    private readonly byte[] _atkKbdOutBuf = new byte[16];
+
+    private static byte[] BuildAtkKbdQueryBuffer()
+    {
+        byte[] buf = new byte[12];
+        BitConverter.GetBytes(0x53545344u).CopyTo(buf, 0); // "DSTS"
+        BitConverter.GetBytes(4u).CopyTo(buf, 4);          // arg length
+        BitConverter.GetBytes(0x00050021u).CopyTo(buf, 8); // DEVID_KBD_BACKLIGHT
+        return buf;
+    }
 
     public void PollFastKeyboardIndicators()
     {
@@ -673,18 +687,27 @@ public sealed class HardwareTelemetryService : IDisposable
         }
     }
 
-    private static bool? ReadTouchpadEnabledState()
+    private bool? ReadTouchpadEnabledState()
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PrecisionTouchPad\Status");
-            if (key != null)
+            if (_touchpadStatusKey == null && !_touchpadKeyAttempted)
             {
-                object? val = key.GetValue("Enabled");
+                _touchpadKeyAttempted = true;
+                _touchpadStatusKey = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PrecisionTouchPad\Status");
+            }
+
+            if (_touchpadStatusKey != null)
+            {
+                object? val = _touchpadStatusKey.GetValue("Enabled");
                 if (val is int intVal) return intVal != 0;
             }
         }
-        catch { }
+        catch
+        {
+            try { _touchpadStatusKey?.Dispose(); } catch { }
+            _touchpadStatusKey = null;
+        }
 
         return null;
     }
@@ -700,43 +723,52 @@ public sealed class HardwareTelemetryService : IDisposable
     {
         if (_asusAtkAvailable == false) return null;
 
-        IntPtr hAtk = CreateFileAtk(
-            @"\\.\ATKACPI",
-            0xC0000000u, // GENERIC_READ | GENERIC_WRITE
-            0x00000003u, // FILE_SHARE_READ | FILE_SHARE_WRITE
-            IntPtr.Zero,
-            3u,          // OPEN_EXISTING
-            0u,
-            IntPtr.Zero);
-
-        if (hAtk == IntPtr.Zero || hAtk == new IntPtr(-1))
+        if (_hAtk == IntPtr.Zero || _hAtk == new IntPtr(-1))
         {
-            _asusAtkAvailable = false;
-            return null;
+            _hAtk = CreateFileAtk(
+                @"\\.\ATKACPI",
+                0xC0000000u, // GENERIC_READ | GENERIC_WRITE
+                0x00000003u, // FILE_SHARE_READ | FILE_SHARE_WRITE
+                IntPtr.Zero,
+                3u,          // OPEN_EXISTING
+                0u,
+                IntPtr.Zero);
+
+            if (_hAtk == IntPtr.Zero || _hAtk == new IntPtr(-1))
+            {
+                _asusAtkAvailable = false;
+                return null;
+            }
+            _asusAtkAvailable = true;
         }
 
         try
         {
-            _asusAtkAvailable = true;
-            byte[] inBuf = new byte[12];
-            BitConverter.GetBytes(0x53545344u).CopyTo(inBuf, 0); // "DSTS"
-            BitConverter.GetBytes(4u).CopyTo(inBuf, 4);          // arg length
-            BitConverter.GetBytes(0x00050021u).CopyTo(inBuf, 8); // DEVID_KBD_BACKLIGHT
-
-            byte[] outBuf = new byte[16];
-            if (DeviceIoControlAtk(hAtk, 0x0022240Cu, inBuf, 12u, outBuf, 16u, out _, IntPtr.Zero))
+            if (DeviceIoControlAtk(_hAtk, 0x0022240Cu, _atkKbdInBuf, 12u, _atkKbdOutBuf, 16u, out _, IntPtr.Zero))
             {
-                uint raw = BitConverter.ToUInt32(outBuf, 0);
+                uint raw = BitConverter.ToUInt32(_atkKbdOutBuf, 0);
                 return ParseAsusBacklightLevel(raw);
             }
+            else
+            {
+                CloseAtkHandle();
+            }
         }
-        catch { }
-        finally
+        catch
         {
-            CloseHandleAtk(hAtk);
+            CloseAtkHandle();
         }
 
         return null;
+    }
+
+    private void CloseAtkHandle()
+    {
+        if (_hAtk != IntPtr.Zero && _hAtk != new IntPtr(-1))
+        {
+            try { CloseHandleAtk(_hAtk); } catch { }
+        }
+        _hAtk = new IntPtr(-1);
     }
 
     [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -1384,5 +1416,9 @@ public sealed class HardwareTelemetryService : IDisposable
             try { PdhCloseQuery(_pdhQuery); } catch { }
             _pdhQuery = IntPtr.Zero;
         }
+
+        CloseAtkHandle();
+        try { _touchpadStatusKey?.Dispose(); } catch { }
+        _touchpadStatusKey = null;
     }
 }

@@ -33,7 +33,7 @@ public sealed class AudioAppSession
 /// IAudioEndpointVolume, and IAudioMeterInformation) for real-time 5-band frequency spectrum analysis
 /// synchronized to the actual song audio, dynamic TWS/earphone switching, speaker volume/mute, and mic mute.
 /// </summary>
-public sealed class AudioService
+public sealed class AudioService : IDisposable
 {
     private const int AUDCLNT_SHAREMODE_SHARED = 0;
     private const uint AUDCLNT_STREAMFLAGS_LOOPBACK = 0x00020000;
@@ -50,12 +50,15 @@ public sealed class AudioService
     private readonly Dictionary<int, (string Name, ImageSource? Icon)> _appInfoCache = new();
     private readonly Guid _appVolumeContextGuid = Guid.NewGuid();
 
-    // Real-time WASAPI Loopback PCM capture for true song-synced frequency bars
+    // Real-time WASAPI Loopback PCM capture for true song-synced frequency bars (started on-demand)
     private IAudioClient? _loopbackClient;
     private IAudioCaptureClient? _captureClient;
+    private bool _isLoopbackRunning;
     private int _loopbackChannels = 2;
     private int _loopbackSampleRate = 48000;
     private int _loopbackBitsPerSample = 32;
+    private DateTime _lastEndpointVerifyUtc = DateTime.MinValue;
+    private bool _disposed;
 
     // 5-band real-time frequency filter states & envelopes (Bass -> Treble)
     private readonly double[] _bandEnvelopes = new double[5];
@@ -86,12 +89,22 @@ public sealed class AudioService
     {
         try
         {
-            Windows.Media.Devices.MediaDevice.DefaultAudioRenderDeviceChanged += (_, _) => ReinitializeEndpoints();
-            Windows.Media.Devices.MediaDevice.DefaultAudioCaptureDeviceChanged += (_, _) => ReinitializeEndpoints();
+            Windows.Media.Devices.MediaDevice.DefaultAudioRenderDeviceChanged += OnDefaultRenderDeviceChanged;
+            Windows.Media.Devices.MediaDevice.DefaultAudioCaptureDeviceChanged += OnDefaultCaptureDeviceChanged;
         }
         catch { }
 
         InitializeCoreAudio();
+    }
+
+    private void OnDefaultRenderDeviceChanged(object? sender, Windows.Media.Devices.DefaultAudioRenderDeviceChangedEventArgs e)
+    {
+        if (!_disposed) ReinitializeEndpoints();
+    }
+
+    private void OnDefaultCaptureDeviceChanged(object? sender, Windows.Media.Devices.DefaultAudioCaptureDeviceChangedEventArgs e)
+    {
+        if (!_disposed) ReinitializeEndpoints();
     }
 
     public void ReinitializeEndpoints()
@@ -214,11 +227,14 @@ public sealed class AudioService
             if (audioClient.GetService(ref iidCapture, out var capObj) == 0 &&
                 capObj is IAudioCaptureClient captureClient)
             {
-                if (audioClient.Start() == 0)
-                {
-                    _loopbackClient = audioClient;
-                    _captureClient = captureClient;
-                }
+                // Keep stream initialized but stopped until visualizer actually renders playing audio
+                _loopbackClient = audioClient;
+                _captureClient = captureClient;
+                _isLoopbackRunning = false;
+            }
+            else
+            {
+                SafeReleaseCom(audioClient);
             }
         }
         catch
@@ -227,15 +243,90 @@ public sealed class AudioService
         }
     }
 
+    public void SetVisualizerLoopbackActive(bool active)
+    {
+        if (_disposed || _loopbackClient == null) return;
+        if (active == _isLoopbackRunning) return;
+
+        try
+        {
+            if (active)
+            {
+                _loopbackClient.Reset();
+                if (_loopbackClient.Start() == 0)
+                {
+                    _isLoopbackRunning = true;
+                }
+            }
+            else
+            {
+                _loopbackClient.Stop();
+                _loopbackClient.Reset();
+                _isLoopbackRunning = false;
+            }
+        }
+        catch
+        {
+            _isLoopbackRunning = false;
+        }
+    }
+
     private void StopLoopbackCapture()
     {
         try
         {
-            _loopbackClient?.Stop();
+            if (_isLoopbackRunning)
+            {
+                _loopbackClient?.Stop();
+            }
         }
         catch { }
+        _isLoopbackRunning = false;
+        SafeReleaseCom(_captureClient);
+        SafeReleaseCom(_loopbackClient);
         _captureClient = null;
         _loopbackClient = null;
+    }
+
+    private static void SafeReleaseCom(object? comObj)
+    {
+        if (comObj != null && Marshal.IsComObject(comObj))
+        {
+            try { Marshal.ReleaseComObject(comObj); } catch { }
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+
+        try
+        {
+            Windows.Media.Devices.MediaDevice.DefaultAudioRenderDeviceChanged -= OnDefaultRenderDeviceChanged;
+            Windows.Media.Devices.MediaDevice.DefaultAudioCaptureDeviceChanged -= OnDefaultCaptureDeviceChanged;
+        }
+        catch { }
+
+        UnregisterVolumeCallback();
+        StopLoopbackCapture();
+
+        SafeReleaseCom(_speakerVolume);
+        SafeReleaseCom(_speakerMeter);
+        SafeReleaseCom(_sessionManager);
+        _speakerVolume = null;
+        _speakerMeter = null;
+        _sessionManager = null;
+
+        for (int i = 0; i < _micVolumeRoles.Length; i++)
+        {
+            SafeReleaseCom(_micVolumeRoles[i]);
+            _micVolumeRoles[i] = null;
+        }
+        _micVolume = null;
+
+        SafeReleaseCom(_enumerator);
+        _enumerator = null;
     }
 
     private async void RefreshDeviceNameAsync()
@@ -319,23 +410,43 @@ public sealed class AudioService
 
     public void PollExternalChanges()
     {
-        if (_enumerator != null)
+        if (_disposed) return;
+
+        // Default device changes are primarily event-driven (DefaultAudioRender/CaptureDeviceChanged);
+        // run COM endpoint verification as a lightweight fallback every 2.5s instead of 10Hz.
+        DateTime nowUtc = DateTime.UtcNow;
+        if (_enumerator != null && (nowUtc - _lastEndpointVerifyUtc).TotalMilliseconds >= 2500)
         {
+            _lastEndpointVerifyUtc = nowUtc;
             if (_enumerator.GetDefaultAudioEndpoint(0, 1, out var checkRender) == 0 && checkRender != null)
             {
-                if (checkRender.GetId(out string curRenderId) == 0 && !string.Equals(curRenderId, _activeSpeakerDeviceId, StringComparison.OrdinalIgnoreCase))
+                try
                 {
-                    ReinitializeEndpoints();
-                    return;
+                    if (checkRender.GetId(out string curRenderId) == 0 && !string.Equals(curRenderId, _activeSpeakerDeviceId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        ReinitializeEndpoints();
+                        return;
+                    }
+                }
+                finally
+                {
+                    SafeReleaseCom(checkRender);
                 }
             }
 
             if (_enumerator.GetDefaultAudioEndpoint(1, 2, out var checkCapture) == 0 && checkCapture != null)
             {
-                if (checkCapture.GetId(out string curCaptureId) == 0 && !string.Equals(curCaptureId, _activeCaptureDeviceId, StringComparison.OrdinalIgnoreCase))
+                try
                 {
-                    ReinitializeEndpoints();
-                    return;
+                    if (checkCapture.GetId(out string curCaptureId) == 0 && !string.Equals(curCaptureId, _activeCaptureDeviceId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        ReinitializeEndpoints();
+                        return;
+                    }
+                }
+                finally
+                {
+                    SafeReleaseCom(checkCapture);
                 }
             }
         }
@@ -526,6 +637,7 @@ public sealed class AudioService
 
         if (!isMediaPlaying || IsMuted())
         {
+            SetVisualizerLoopbackActive(false);
             for (int i = 0; i < barHeights.Length; i++)
             {
                 if (Math.Abs(barHeights[i] - minBarHeight) > 0.05)
@@ -541,6 +653,7 @@ public sealed class AudioService
             return;
         }
 
+        SetVisualizerLoopbackActive(true);
         bool hasLoopback = ProcessLoopbackPcmPackets();
 
         if (!hasLoopback && _speakerMeter != null && _speakerMeter.GetPeakValue(out float rawMeterPeak) == 0)
@@ -1053,125 +1166,139 @@ public sealed class AudioService
             if (_sessionManager.GetSessionEnumerator(out var sessionEnum) != 0 || sessionEnum == null)
                 return list;
 
-            if (sessionEnum.GetCount(out int count) != 0)
-                return list;
-
-            int currentPid = Environment.ProcessId;
-
-            for (int i = 0; i < count; i++)
+            try
             {
-                if (sessionEnum.GetSession(i, out var control) != 0 || control == null)
-                    continue;
+                if (sessionEnum.GetCount(out int count) != 0)
+                    return list;
 
-                uint pid = 0;
-                if (control is IAudioSessionControl2 ctl2)
+                int currentPid = Environment.ProcessId;
+
+                for (int i = 0; i < count; i++)
                 {
-                    ctl2.GetProcessId(out pid);
-                }
+                    if (sessionEnum.GetSession(i, out var control) != 0 || control == null)
+                        continue;
 
-                control.GetState(out AudioSessionState state);
-
-                if (state == AudioSessionState.Expired)
-                    continue;
-
-                if (pid == (uint)currentPid)
-                    continue;
-
-                int volPct = 100;
-                bool isMuted = false;
-                if (control is ISimpleAudioVolume simpleVol)
-                {
-                    if (simpleVol.GetMasterVolume(out float vol) == 0)
+                    try
                     {
-                        volPct = (int)Math.Round(Math.Clamp(vol, 0f, 1f) * 100);
-                    }
-                    simpleVol.GetMute(out isMuted);
-                }
-
-                string name = "Audio Sistem";
-                ImageSource? icon = null;
-
-                if (pid > 0)
-                {
-                    if (_appInfoCache.TryGetValue((int)pid, out var cached))
-                    {
-                        name = cached.Name;
-                        icon = cached.Icon;
-                    }
-                    else
-                    {
-                        try
+                        uint pid = 0;
+                        if (control is IAudioSessionControl2 ctl2)
                         {
-                            using var proc = Process.GetProcessById((int)pid);
-                            string rawName = proc.ProcessName;
-                            string? path = null;
-                            try { path = proc.MainModule?.FileName; } catch { }
-                            if (string.IsNullOrEmpty(path))
-                            {
-                                path = Win32Interop.GetProcessExecutablePath((int)pid);
-                            }
-
-                            name = rawName.ToLowerInvariant() switch
-                            {
-                                "chrome" => "Google Chrome",
-                                "msedge" => "Microsoft Edge",
-                                "brave" => "Brave Browser",
-                                "firefox" => "Firefox",
-                                "spotify" => "Spotify",
-                                "discord" => "Discord",
-                                "vlc" => "VLC Media Player",
-                                "telegram" => "Telegram",
-                                "whatsapp" => "WhatsApp",
-                                "steam" => "Steam",
-                                "msedgewebview2" => "Edge WebView",
-                                _ => char.ToUpper(rawName[0]) + rawName[1..]
-                            };
-
-                            if (!string.IsNullOrEmpty(path) && File.Exists(path))
-                            {
-                                var shfi = new Win32Interop.SHFILEINFO();
-                                IntPtr res = Win32Interop.SHGetFileInfo(
-                                    path,
-                                    0,
-                                    ref shfi,
-                                    (uint)Marshal.SizeOf(shfi),
-                                    Win32Interop.SHGFI_ICON | Win32Interop.SHGFI_SMALLICON);
-
-                                if (res != IntPtr.Zero && shfi.hIcon != IntPtr.Zero)
-                                {
-                                    try
-                                    {
-                                        var bmp = Imaging.CreateBitmapSourceFromHIcon(
-                                            shfi.hIcon,
-                                            Int32Rect.Empty,
-                                            BitmapSizeOptions.FromEmptyOptions());
-                                        bmp.Freeze();
-                                        icon = bmp;
-                                    }
-                                    finally
-                                    {
-                                        Win32Interop.DestroyIcon(shfi.hIcon);
-                                    }
-                                }
-                            }
-
-                            _appInfoCache[(int)pid] = (name, icon);
+                            ctl2.GetProcessId(out pid);
                         }
-                        catch { }
+
+                        control.GetState(out AudioSessionState state);
+
+                        if (state == AudioSessionState.Expired)
+                            continue;
+
+                        if (pid == (uint)currentPid)
+                            continue;
+
+                        int volPct = 100;
+                        bool isMuted = false;
+                        if (control is ISimpleAudioVolume simpleVol)
+                        {
+                            if (simpleVol.GetMasterVolume(out float vol) == 0)
+                            {
+                                volPct = (int)Math.Round(Math.Clamp(vol, 0f, 1f) * 100);
+                            }
+                            simpleVol.GetMute(out isMuted);
+                        }
+
+                        string name = "Audio Sistem";
+                        ImageSource? icon = null;
+
+                        if (pid > 0)
+                        {
+                            if (_appInfoCache.TryGetValue((int)pid, out var cached))
+                            {
+                                name = cached.Name;
+                                icon = cached.Icon;
+                            }
+                            else
+                            {
+                                try
+                                {
+                                    using var proc = Process.GetProcessById((int)pid);
+                                    string rawName = proc.ProcessName;
+                                    string? path = null;
+                                    try { path = proc.MainModule?.FileName; } catch { }
+                                    if (string.IsNullOrEmpty(path))
+                                    {
+                                        path = Win32Interop.GetProcessExecutablePath((int)pid);
+                                    }
+
+                                    name = rawName.ToLowerInvariant() switch
+                                    {
+                                        "chrome" => "Google Chrome",
+                                        "msedge" => "Microsoft Edge",
+                                        "brave" => "Brave Browser",
+                                        "firefox" => "Firefox",
+                                        "spotify" => "Spotify",
+                                        "discord" => "Discord",
+                                        "vlc" => "VLC Media Player",
+                                        "telegram" => "Telegram",
+                                        "whatsapp" => "WhatsApp",
+                                        "steam" => "Steam",
+                                        "msedgewebview2" => "Edge WebView",
+                                        _ => char.ToUpper(rawName[0]) + rawName[1..]
+                                    };
+
+                                    if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                                    {
+                                        var shfi = new Win32Interop.SHFILEINFO();
+                                        IntPtr res = Win32Interop.SHGetFileInfo(
+                                            path,
+                                            0,
+                                            ref shfi,
+                                            (uint)Marshal.SizeOf(shfi),
+                                            Win32Interop.SHGFI_ICON | Win32Interop.SHGFI_SMALLICON);
+
+                                        if (res != IntPtr.Zero && shfi.hIcon != IntPtr.Zero)
+                                        {
+                                            try
+                                            {
+                                                var bmp = Imaging.CreateBitmapSourceFromHIcon(
+                                                    shfi.hIcon,
+                                                    Int32Rect.Empty,
+                                                    BitmapSizeOptions.FromEmptyOptions());
+                                                bmp.Freeze();
+                                                icon = bmp;
+                                            }
+                                            finally
+                                            {
+                                                Win32Interop.DestroyIcon(shfi.hIcon);
+                                            }
+                                        }
+                                    }
+
+                                    _appInfoCache[(int)pid] = (name, icon);
+                                }
+                                catch { }
+                            }
+                        }
+
+                        if (list.All(x => x.ProcessId != (int)pid))
+                        {
+                            list.Add(new AudioAppSession
+                            {
+                                ProcessId = (int)pid,
+                                AppName = name,
+                                IconImage = icon,
+                                VolumePercent = volPct,
+                                IsMuted = isMuted
+                            });
+                        }
+                    }
+                    finally
+                    {
+                        SafeReleaseCom(control);
                     }
                 }
-
-                if (list.All(x => x.ProcessId != (int)pid))
-                {
-                    list.Add(new AudioAppSession
-                    {
-                        ProcessId = (int)pid,
-                        AppName = name,
-                        IconImage = icon,
-                        VolumePercent = volPct,
-                        IsMuted = isMuted
-                    });
-                }
+            }
+            finally
+            {
+                SafeReleaseCom(sessionEnum);
             }
         }
         catch (Exception ex)
@@ -1189,28 +1316,42 @@ public sealed class AudioService
             if (_sessionManager == null) InitializeCoreAudio();
             if (_sessionManager == null) return;
             if (_sessionManager.GetSessionEnumerator(out var sessionEnum) != 0 || sessionEnum == null) return;
-            if (sessionEnum.GetCount(out int count) != 0) return;
-
-            float scalar = Math.Clamp(volumePercent / 100f, 0f, 1f);
-            Guid ctx = Guid.Empty;
-
-            for (int i = 0; i < count; i++)
+            try
             {
-                if (sessionEnum.GetSession(i, out var control) != 0 || control == null) continue;
-                uint pid = 0;
-                if (control is IAudioSessionControl2 ctl2)
-                {
-                    ctl2.GetProcessId(out pid);
-                }
+                if (sessionEnum.GetCount(out int count) != 0) return;
 
-                if ((int)pid == processId && control is ISimpleAudioVolume simpleVol)
+                float scalar = Math.Clamp(volumePercent / 100f, 0f, 1f);
+                Guid ctx = Guid.Empty;
+
+                for (int i = 0; i < count; i++)
                 {
-                    simpleVol.SetMasterVolume(scalar, ref ctx);
-                    if (scalar > 0f)
+                    if (sessionEnum.GetSession(i, out var control) != 0 || control == null) continue;
+                    try
                     {
-                        simpleVol.SetMute(false, ref ctx);
+                        uint pid = 0;
+                        if (control is IAudioSessionControl2 ctl2)
+                        {
+                            ctl2.GetProcessId(out pid);
+                        }
+
+                        if ((int)pid == processId && control is ISimpleAudioVolume simpleVol)
+                        {
+                            simpleVol.SetMasterVolume(scalar, ref ctx);
+                            if (scalar > 0f)
+                            {
+                                simpleVol.SetMute(false, ref ctx);
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        SafeReleaseCom(control);
                     }
                 }
+            }
+            finally
+            {
+                SafeReleaseCom(sessionEnum);
             }
         }
         catch (Exception ex)
@@ -1226,27 +1367,41 @@ public sealed class AudioService
             if (_sessionManager == null) InitializeCoreAudio();
             if (_sessionManager == null) return false;
             if (_sessionManager.GetSessionEnumerator(out var sessionEnum) != 0 || sessionEnum == null) return false;
-            if (sessionEnum.GetCount(out int count) != 0) return false;
-
-            Guid ctx = Guid.Empty;
-            for (int i = 0; i < count; i++)
+            try
             {
-                if (sessionEnum.GetSession(i, out var control) != 0 || control == null) continue;
-                uint pid = 0;
-                if (control is IAudioSessionControl2 ctl2)
-                {
-                    ctl2.GetProcessId(out pid);
-                }
+                if (sessionEnum.GetCount(out int count) != 0) return false;
 
-                if ((int)pid == processId && control is ISimpleAudioVolume simpleVol)
+                Guid ctx = Guid.Empty;
+                for (int i = 0; i < count; i++)
                 {
-                    if (simpleVol.GetMute(out bool muted) == 0)
+                    if (sessionEnum.GetSession(i, out var control) != 0 || control == null) continue;
+                    try
                     {
-                        bool next = !muted;
-                        simpleVol.SetMute(next, ref ctx);
-                        return next;
+                        uint pid = 0;
+                        if (control is IAudioSessionControl2 ctl2)
+                        {
+                            ctl2.GetProcessId(out pid);
+                        }
+
+                        if ((int)pid == processId && control is ISimpleAudioVolume simpleVol)
+                        {
+                            if (simpleVol.GetMute(out bool muted) == 0)
+                            {
+                                bool next = !muted;
+                                simpleVol.SetMute(next, ref ctx);
+                                return next;
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        SafeReleaseCom(control);
                     }
                 }
+            }
+            finally
+            {
+                SafeReleaseCom(sessionEnum);
             }
         }
         catch (Exception ex)

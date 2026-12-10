@@ -43,6 +43,7 @@ public sealed class NotificationListenerService
     private static DateTime _lastSqliteErrorLogUtc = DateTime.MinValue;
 
     private readonly string _wpnDbPath;
+    private readonly string _wpnWalPath;
     private readonly byte[] _wpnDbPathBytes;
     private readonly Dictionary<string, int> _lastBadgeCounts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTime> _lastToastTimeByApp = new(StringComparer.OrdinalIgnoreCase);
@@ -58,9 +59,26 @@ public sealed class NotificationListenerService
     {
         string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         _wpnDbPath = Path.Combine(localAppData, "Microsoft", "Windows", "Notifications", "wpndatabase.db");
+        _wpnWalPath = _wpnDbPath + "-wal";
         _wpnDbPathBytes = Encoding.UTF8.GetBytes(_wpnDbPath + "\0");
 
         CaptureBaseline();
+    }
+
+    private DateTime GetLatestWpnWriteTimeUtc()
+    {
+        DateTime dbTime = DateTime.MinValue;
+        try { if (File.Exists(_wpnDbPath)) dbTime = File.GetLastWriteTimeUtc(_wpnDbPath); } catch { }
+        try
+        {
+            if (File.Exists(_wpnWalPath))
+            {
+                DateTime walTime = File.GetLastWriteTimeUtc(_wpnWalPath);
+                if (walTime > dbTime) dbTime = walTime;
+            }
+        }
+        catch { }
+        return dbTime;
     }
 
     private void CaptureBaseline()
@@ -118,13 +136,13 @@ public sealed class NotificationListenerService
         if (!_baselineCaptured)
         {
             CaptureBaseline();
-            try { _lastDbWriteTimeUtc = File.GetLastWriteTimeUtc(_wpnDbPath); } catch { }
+            _lastDbWriteTimeUtc = GetLatestWpnWriteTimeUtc();
             return;
         }
 
         try
         {
-            DateTime curWriteTime = File.GetLastWriteTimeUtc(_wpnDbPath);
+            DateTime curWriteTime = GetLatestWpnWriteTimeUtc();
             if (curWriteTime <= _lastDbWriteTimeUtc)
             {
                 return;

@@ -106,9 +106,10 @@ public partial class MainWindow : Window
     private Color _currentThemeAccentColor = Color.FromRgb(56, 189, 248);
     private IslandDashboardTab _previousActiveTab = IslandDashboardTab.MediaLyrics;
     private int _explicitSlideDirection;
-    private DateOnly _selectedCalendarDate = DateOnly.FromDateTime(DateTime.Now);
-    private int _displayedCalendarYear = DateTime.Now.Year;
-    private int _displayedCalendarMonth = DateTime.Now.Month;
+    private Tabs.CalendarScheduleTabView? _calendarTabView;
+    private Tabs.WeatherTabView? _weatherTabView;
+    private Tabs.NotificationHistoryTabView? _notifHistoryTabView;
+    private Tabs.WifiTabView? _wifiTabView;
     private readonly HashSet<string> _firedCalendarReminders = new(StringComparer.Ordinal);
     private int _lastReminderMinuteChecked = -1;
     private ImageSource? _lastCrossfadeThumb;
@@ -247,20 +248,13 @@ public partial class MainWindow : Window
         });
 
         _batteryLimitService.LimitModeChanged += _ => Dispatcher.InvokeAsync(UpdateHardwareUi);
-        _notificationHistoryService.HistoryChanged += () => Dispatcher.InvokeAsync(RefreshNotificationHistoryUi);
-        _weatherService.WeatherUpdated += _ => Dispatcher.InvokeAsync(RefreshWeatherUi);
-        _calendarService.ScheduleChanged += () => Dispatcher.InvokeAsync(() =>
-        {
-            RefreshCalendarMonthGrid();
-            RefreshScheduleUi();
-        });
+        _notificationHistoryService.HistoryChanged += () => Dispatcher.InvokeAsync(() => _notifHistoryTabView?.Refresh());
+        _weatherService.WeatherUpdated += _ => Dispatcher.InvokeAsync(() => _weatherTabView?.Refresh());
+        _calendarService.ScheduleChanged += () => Dispatcher.InvokeAsync(() => _calendarTabView?.Refresh());
         _fileShelfShareService.FileReceivedFromPhone += OnFileReceivedFromPhone;
         _flyoutSuppressor = new WindowsFlyoutSuppressor(_settingsService.SuppressWindowsNativeOsd);
         LocalizationService.Instance.LanguageChanged += () => Dispatcher.InvokeAsync(ApplyLocalization);
 
-        RefreshCalendarMonthGrid();
-        RefreshScheduleUi();
-        RefreshNotificationHistoryUi();
         _ = _weatherService.GetWeatherAsync();
 
         // Subscribe to external keyboard Volume / Mute / Mic Mute / Brightness key events
@@ -341,6 +335,8 @@ public partial class MainWindow : Window
         _hitTestTimer.Stop();
         _autoTuckTimer.Stop();
         _mediaService.Dispose();
+        _audioService.Dispose();
+        _brightnessService.Dispose();
         _hardwareService.Dispose();
         _updateService.Dispose();
         _fileShelfShareService.Dispose();
@@ -407,11 +403,6 @@ public partial class MainWindow : Window
             _notificationService.PollNewNotifications();
 
             bool isTuckedOrHidden = _stateMachine.CurrentState is IslandVisualState.TuckedTopEdge or IslandVisualState.Hidden || _stateMachine.IsFullScreenHidden;
-
-            if (!isTuckedOrHidden)
-            {
-            // Brightness polling already runs unconditionally above so hardware keys wake tucked island
-            }
 
             if (_stateMachine.CurrentState == IslandVisualState.ExpandedDashboard &&
                 _stateMachine.ActiveTab == IslandDashboardTab.MediaLyrics &&
@@ -521,10 +512,6 @@ public partial class MainWindow : Window
             {
                 _hardwareService.RefreshFullTelemetry();
                 UpdateHardwareUi();
-                if (_settingsWindow is { IsVisible: true })
-                {
-                    _settingsWindow.RefreshSystemControlCenterCard();
-                }
                 if (_stateMachine.CurrentState == IslandVisualState.PinnedPerformancePill ||
                     (_stateMachine.CurrentState == IslandVisualState.ExpandedDashboard &&
                      _stateMachine.ActiveTab == IslandDashboardTab.PerformanceMonitor))
@@ -693,6 +680,7 @@ public partial class MainWindow : Window
             IdleSensorGlossDot.Fill = BrushCache.Get(Color.FromArgb(145, themeColor.R, themeColor.G, themeColor.B));
 
             MonochromeThemeHelper.ApplyToSubtree(UnifiedMasterGrid, IsMonochromeTheme, MonochromeExcludedNames);
+            ApplyMonochromeToLoadedTabs();
 
             bool showRim = _settingsService.ShowContourRim && _settingsService.RimGlowStyle != "Hidden";
             UnifiedNotchRimPath.Visibility = showRim ? Visibility.Visible : Visibility.Collapsed;
@@ -826,7 +814,7 @@ public partial class MainWindow : Window
             UpdateTodoAndWaterUi();
             UpdateMediaAndLyricsUi();
             UpdatePerformanceUi();
-            RefreshWeatherUi();
+            _weatherTabView?.Refresh();
             UpdateSystemUpdateUi(_updateService.LastResult);
             _settingsWindow?.ApplyThemeToSettingsWindow();
             if (_flyoutSuppressor != null) _flyoutSuppressor.IsEnabled = _settingsService.SuppressWindowsNativeOsd;
@@ -845,7 +833,6 @@ public partial class MainWindow : Window
             var loc = LocalizationService.Instance;
 
             if (TopHeaderTuckText != null) TopHeaderTuckText.Text = loc.Get("Status_Tuck");
-            if (ScheduleSaveBtnText != null) ScheduleSaveBtnText.Text = loc.Get("Cal_Save");
 
             UpdateSystemUpdateUi(_updateService.LastResult);
 
@@ -865,21 +852,16 @@ public partial class MainWindow : Window
             if (ShelfModeFilesText != null) ShelfModeFilesText.Text = loc.Get("Shelf_Files");
             if (ShelfModeClipboardText != null) ShelfModeClipboardText.Text = loc.Get("Shelf_Clipboard");
 
-            if (AgendaHeaderTitleText != null) AgendaHeaderTitleText.Text = loc.Get("Cal_AgendaTitle");
-            if (QuickAddScheduleBtnText != null) QuickAddScheduleBtnText.Text = loc.Get("Cal_Add");
-
-            if (EmptyNotifTitleText != null) EmptyNotifTitleText.Text = loc.Get("Notif_EmptyTitle");
-            if (EmptyNotifSubtitleText != null) EmptyNotifSubtitleText.Text = loc.Get("Notif_EmptySub");
-
             UpdateSideWingVisuals();
             UpdateHardwareUi();
             UpdateMediaAndLyricsUi();
             UpdateTodoAndWaterUi();
             UpdatePomodoroAndClockUi();
-            RefreshNotificationHistoryUi();
-            RefreshWeatherUi();
-            RefreshScheduleUi();
-            RefreshCalendarMonthGrid();
+            _notifHistoryTabView?.ApplyLocalization();
+            _notifHistoryTabView?.Refresh();
+            _weatherTabView?.Refresh();
+            _calendarTabView?.ApplyLocalization();
+            _calendarTabView?.Refresh();
         }
         catch { }
     }
@@ -903,6 +885,7 @@ public partial class MainWindow : Window
 
     private void ApplyTabVisibilityAndOrder()
     {
+        InvalidateEnabledTabsCache();
         var order = _settingsService.GetNormalizedTabOrder();
         var dockButtons = new Dictionary<string, Button>(StringComparer.Ordinal)
         {
@@ -1030,6 +1013,7 @@ public partial class MainWindow : Window
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
     {
         AppLogger.LogInfo("SystemEvents", "OnDisplaySettingsChanged detected -> Scheduling reposition.");
+        Win32Interop.InvalidateMonitorCache();
         Dispatcher.InvokeAsync(() =>
         {
             ScheduleDebouncedReposition();

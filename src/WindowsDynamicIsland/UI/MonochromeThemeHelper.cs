@@ -76,9 +76,7 @@ internal static class MonochromeThemeHelper
                                         entry.OriginalBrush.Color.A >= 220;
 
                 Color mono = ToMonochromeColor(entry.OriginalBrush.Color, isOpaqueButtonBg);
-                var brush = new SolidColorBrush(mono);
-                brush.Freeze();
-                entry.Target.SetValue(entry.Property, brush);
+                entry.Target.SetValue(entry.Property, BrushCache.Get(mono));
             }
 
             foreach (var shadow in state.Shadows)

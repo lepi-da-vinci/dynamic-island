@@ -130,6 +130,15 @@ public partial class MainWindow
         }
     }
 
+    private string _lastMediaUiTitle = string.Empty;
+    private string _lastMediaUiArtist = string.Empty;
+    private bool? _lastMediaUiIsPlaying;
+    private string _lastMediaUiDeviceKey = string.Empty;
+    private int _lastMediaUiElapsedSec = -1;
+    private int _lastMediaUiDurSec = -1;
+    private double _lastMediaUiFillPx = -1;
+    private double _lastMediaUiOffsetSec = double.NaN;
+
     private void UpdateMediaAndLyricsUi()
     {
         var track = _mediaService.CurrentTrack;
@@ -172,68 +181,103 @@ public partial class MainWindow
         if (LyricsOffsetReadoutText != null)
         {
             double off = _lyricsService.CurrentTrackOffsetSeconds;
-            if (Math.Abs(off) >= 0.05)
+            if (double.IsNaN(_lastMediaUiOffsetSec) || Math.Abs(off - _lastMediaUiOffsetSec) >= 0.01)
             {
-                LyricsOffsetReadoutText.Text = off > 0 ? $"+{off:0.0}s" : $"{off:0.0}s";
-                LyricsOffsetReadoutText.Visibility = Visibility.Visible;
-            }
-            else
-            {
-                LyricsOffsetReadoutText.Visibility = Visibility.Collapsed;
+                _lastMediaUiOffsetSec = off;
+                if (Math.Abs(off) >= 0.05)
+                {
+                    LyricsOffsetReadoutText.Text = off > 0 ? $"+{off:0.0}s" : $"{off:0.0}s";
+                    LyricsOffsetReadoutText.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    LyricsOffsetReadoutText.Visibility = Visibility.Collapsed;
+                }
             }
         }
 
-        ExpandedSongTitleText.Text = track.Title;
-        ExpandedArtistText.Text = track.Artist;
+        if (!string.Equals(_lastMediaUiTitle, track.Title, StringComparison.Ordinal))
+        {
+            _lastMediaUiTitle = track.Title;
+            ExpandedSongTitleText.Text = track.Title;
+        }
 
-        PlayPauseIconPath.Data = track.IsPlaying
-            ? GetVectorGeometry("GeomPause")
-            : GetVectorGeometry("GeomPlay");
+        if (!string.Equals(_lastMediaUiArtist, track.Artist, StringComparison.Ordinal))
+        {
+            _lastMediaUiArtist = track.Artist;
+            ExpandedArtistText.Text = track.Artist;
+        }
 
-        // Active output destination badge with custom Vector Icon + Clean Device Name
+        if (_lastMediaUiIsPlaying != track.IsPlaying)
+        {
+            _lastMediaUiIsPlaying = track.IsPlaying;
+            PlayPauseIconPath.Data = track.IsPlaying
+                ? GetVectorGeometry("GeomPause")
+                : GetVectorGeometry("GeomPlay");
+        }
+
+        // Active output destination badge with custom Vector Icon + Clean Device Name (dirty-checked)
         string devName = _audioService.ActiveOutputDeviceName;
         bool isHeadphones = _audioService.IsHeadphoneOrTws;
-        AudioDeviceIconPath.Data = isHeadphones
-            ? GetVectorGeometry("GeomHeadphones")
-            : GetVectorGeometry("GeomSpeakerOn");
+        bool isMono = IsMonochromeTheme;
+        string deviceKey = $"{devName}|{isHeadphones}|{isMono}";
+        if (!string.Equals(_lastMediaUiDeviceKey, deviceKey, StringComparison.Ordinal))
+        {
+            _lastMediaUiDeviceKey = deviceKey;
+            AudioDeviceIconPath.Data = isHeadphones
+                ? GetVectorGeometry("GeomHeadphones")
+                : GetVectorGeometry("GeomSpeakerOn");
 
-        var badgeAccent = IsMonochromeTheme
-            ? Color.FromRgb(228, 228, 231)
-            : (isHeadphones ? Color.FromRgb(192, 132, 252) : Color.FromRgb(56, 189, 248));
-        var badgeFgBrush = BrushCache.Get(badgeAccent);
+            var badgeAccent = isMono
+                ? Color.FromRgb(228, 228, 231)
+                : (isHeadphones ? Color.FromRgb(192, 132, 252) : Color.FromRgb(56, 189, 248));
+            var badgeFgBrush = BrushCache.Get(badgeAccent);
 
-        AudioDeviceIconPath.Fill = badgeFgBrush;
-        AudioDeviceBadgeText.Text = devName;
-        AudioDeviceBadgeText.Foreground = badgeFgBrush;
-        AudioDeviceBadge.Background = BrushCache.Get(
-            IsMonochromeTheme
-                ? Color.FromArgb(28, 228, 228, 231)
-                : (isHeadphones ? Color.FromArgb(38, 168, 85, 247) : Color.FromArgb(34, 56, 189, 248)));
-        AudioDeviceBadge.BorderBrush = BrushCache.Get(
-            IsMonochromeTheme
-                ? Color.FromArgb(54, 228, 228, 231)
-                : (isHeadphones ? Color.FromArgb(65, 168, 85, 247) : Color.FromArgb(60, 56, 189, 248)));
+            AudioDeviceIconPath.Fill = badgeFgBrush;
+            AudioDeviceBadgeText.Text = devName;
+            AudioDeviceBadgeText.Foreground = badgeFgBrush;
+            AudioDeviceBadge.Background = BrushCache.Get(
+                isMono
+                    ? Color.FromArgb(28, 228, 228, 231)
+                    : (isHeadphones ? Color.FromArgb(38, 168, 85, 247) : Color.FromArgb(34, 56, 189, 248)));
+            AudioDeviceBadge.BorderBrush = BrushCache.Get(
+                isMono
+                    ? Color.FromArgb(54, 228, 228, 231)
+                    : (isHeadphones ? Color.FromArgb(65, 168, 85, 247) : Color.FromArgb(60, 56, 189, 248)));
+        }
 
         TimeSpan dur = track.Duration;
         TimeSpan pos = _isDraggingTimeline && dur.TotalSeconds > 0
             ? TimeSpan.FromSeconds(dur.TotalSeconds * _draggedTimelineRatio)
             : _mediaService.GetInterpolatedPosition();
 
-        ElapsedTimeText.Text = FormatTimeSpan(pos);
-        TotalDurationText.Text = FormatTimeSpan(dur);
+        int elapsedSec = Math.Max(0, (int)pos.TotalSeconds);
+        if (elapsedSec != _lastMediaUiElapsedSec)
+        {
+            _lastMediaUiElapsedSec = elapsedSec;
+            ElapsedTimeText.Text = FormatTimeSpan(pos);
+        }
+
+        int durSec = Math.Max(0, (int)dur.TotalSeconds);
+        if (durSec != _lastMediaUiDurSec)
+        {
+            _lastMediaUiDurSec = durSec;
+            TotalDurationText.Text = FormatTimeSpan(dur);
+        }
 
         double trackWidth = Math.Max(0, TimelineTrackBorder.ActualWidth);
+        double fillPx = 0;
         if (dur.TotalSeconds > 0.5 && trackWidth > 0)
         {
             double ratio = _isDraggingTimeline
                 ? _draggedTimelineRatio
                 : Math.Clamp(pos.TotalSeconds / dur.TotalSeconds, 0.0, 1.0);
-            double fillPx = trackWidth * ratio;
-            TimelineFillBorder.Width = fillPx;
+            fillPx = trackWidth * ratio;
         }
-        else
+        if (Math.Abs(fillPx - _lastMediaUiFillPx) >= 0.4)
         {
-            TimelineFillBorder.Width = 0;
+            _lastMediaUiFillPx = fillPx;
+            TimelineFillBorder.Width = fillPx;
         }
 
         var lyricSnap = _lyricsService.GetActiveLyrics(pos);
