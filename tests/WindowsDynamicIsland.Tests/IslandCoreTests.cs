@@ -147,19 +147,20 @@ public sealed class IslandCoreTests
     }
 
     [Fact]
-    public void AppSettingsService_NormalizedTabOrder_AlwaysContainsAllTenTabs()
+    public void AppSettingsService_NormalizedTabOrder_AlwaysContainsAllElevenTabs()
     {
         var settings = new AppSettingsService();
         var originalOrder = settings.GetNormalizedTabOrder();
-        Assert.Equal(10, originalOrder.Count);
+        Assert.Equal(11, originalOrder.Count);
         Assert.Contains("Wifi", originalOrder);
+        Assert.Contains("QuickNotes", originalOrder);
 
         settings.SetDashboardTabOrder(["Weather", "MediaLyrics", "Weather"]);
         var updated = settings.GetNormalizedTabOrder();
-        Assert.Equal(10, updated.Count);
+        Assert.Equal(11, updated.Count);
         Assert.Equal("Weather", updated[0]);
         Assert.Equal("MediaLyrics", updated[1]);
-        Assert.Equal(10, updated.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(11, updated.Distinct(StringComparer.Ordinal).Count());
 
         // Restore original order
         settings.SetDashboardTabOrder(originalOrder);
@@ -298,5 +299,145 @@ public sealed class IslandCoreTests
         audio.SetVisualizerLoopbackActive(false);
         audio.Dispose();
         audio.Dispose();
+    }
+
+    [Theory]
+    [InlineData(1920, 1.25, 1.0)]
+    [InlineData(1600, 1.00, 1.0)]
+    [InlineData(1366, 1.00, 1.0)]
+    [InlineData(1280, 1.00, 1.0)]
+    [InlineData(1024, 1.00, 1.0)]
+    [InlineData(2560, 1.50, 1.15)]
+    public void MainWindow_ComputeMasterGridDip_StaysCenteredAcrossGameResolutions(
+        int monitorWidthPx,
+        double dpiScale,
+        double notchScale)
+    {
+        double winWidthPx = Math.Round(1140.0 * dpiScale);
+        double winLeftPx = (monitorWidthPx - winWidthPx) / 2.0;
+        double winRightPx = winLeftPx + winWidthPx;
+
+        // Cursor exactly at top center of the monitor
+        double cursorCenterX = monitorWidthPx / 2.0;
+        double cursorTopY = 4.0 * dpiScale;
+
+        var (gridX, gridY) = MainWindow.ComputeMasterGridDip(
+            cursorCenterX,
+            cursorTopY,
+            winLeftPx,
+            winRightPx,
+            winTopPx: 0.0,
+            dpiScale,
+            dpiScale,
+            notchScale);
+
+        Assert.Equal(380.0, gridX, precision: 2);
+        Assert.Equal(4.0 / notchScale, gridY, precision: 2);
+    }
+
+    [Fact]
+    public void QuickNotesService_CrudPinAndPersistence_WorksCleanly()
+    {
+        string tempPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"wdi_notes_{Guid.NewGuid():N}.json");
+        try
+        {
+            using (var svc = new QuickNotesService(tempPath))
+            {
+                var created = svc.CreateNote("Sprint Ideas", "Liquid Glass v3", "#34D399");
+                svc.TogglePin(created.Id);
+                svc.AddQuickNoteFromText("Meeting Link\nhttps://example.com");
+                svc.FlushSave();
+            }
+
+            using (var reloaded = new QuickNotesService(tempPath))
+            {
+                var ordered = reloaded.GetOrderedNotes();
+                Assert.Contains(ordered, n => n.Title == "Sprint Ideas" && n.IsPinned && n.AccentHex == "#34D399");
+                Assert.Contains(ordered, n => n.Title == "Meeting Link" && n.Content == "https://example.com");
+
+                var target = ordered.First(n => n.Title == "Sprint Ideas");
+                Assert.True(reloaded.DeleteNote(target.Id));
+            }
+        }
+        finally
+        {
+            try { if (System.IO.File.Exists(tempPath)) System.IO.File.Delete(tempPath); } catch { }
+        }
+    }
+
+    [Fact]
+    public void FocusAmbientAudioService_ProceduralDsp_ProducesCleanNonSilentSamples()
+    {
+        short[] buf = new short[4410];
+        var state = FocusAmbientAudioService.DspState.CreateDefault();
+
+        FocusAmbientAudioService.GenerateSamples(FocusSoundscape.None, buf, ref state, 0.5f);
+        Assert.All(buf, s => Assert.Equal(0, s));
+
+        foreach (var mode in new[] { FocusSoundscape.Rain, FocusSoundscape.BrownNoise, FocusSoundscape.WarmBreeze })
+        {
+            state = FocusAmbientAudioService.DspState.CreateDefault();
+            FocusAmbientAudioService.GenerateSamples(mode, buf, ref state, 0.5f);
+            Assert.Contains(buf, s => Math.Abs((int)s) > 10);
+        }
+    }
+
+    [Fact]
+    public void KeepAwakeService_ToggleAndTimedExpiry_WorksCleanly()
+    {
+        using var awake = new KeepAwakeService();
+        Assert.False(awake.IsActive);
+
+        Assert.True(awake.Toggle());
+        Assert.True(awake.IsActive);
+
+        Assert.False(awake.Toggle());
+        Assert.False(awake.IsActive);
+
+        awake.Enable(TimeSpan.FromMilliseconds(1));
+        Thread.Sleep(15);
+        awake.TickOneSecond();
+        Assert.False(awake.IsActive);
+
+        awake.Dispose();
+        awake.Dispose();
+    }
+
+    [Fact]
+    public void Spotlight_V3QuickCommands_InvokeNoteAwakeSoundResyncAndTranslate()
+    {
+        var shortcuts = new AppShortcutService();
+        var settings = new AppSettingsService();
+        var spotlight = new SpotlightSearchService(shortcuts, settings);
+
+        string? savedNote = null;
+        TimeSpan? awakeDur = TimeSpan.FromSeconds(-1);
+        FocusSoundscape? chosenSound = null;
+        bool resynced = false;
+        (string Src, string Dst, string Text)? translated = null;
+
+        List<SpotlightItem> Run(string q) => spotlight.Search(
+            q,
+            () => { }, () => { }, () => { }, () => { }, () => { }, () => { },
+            addNote: t => savedNote = t,
+            toggleKeepAwake: d => awakeDur = d,
+            setFocusSound: s => chosenSound = s,
+            resyncDisplay: () => resynced = true,
+            translateText: (s, d, t) => translated = (s, d, t));
+
+        Run("note beli kopi")[0].ExecuteAction?.Invoke();
+        Assert.Equal("beli kopi", savedNote);
+
+        Run("awake 30m")[0].ExecuteAction?.Invoke();
+        Assert.Equal(TimeSpan.FromMinutes(30), awakeDur);
+
+        Run("rain")[0].ExecuteAction?.Invoke();
+        Assert.Equal(FocusSoundscape.Rain, chosenSound);
+
+        Run("resync")[0].ExecuteAction?.Invoke();
+        Assert.True(resynced);
+
+        Run("tr en selamat pagi")[0].ExecuteAction?.Invoke();
+        Assert.Equal(("id", "en", "selamat pagi"), translated);
     }
 }

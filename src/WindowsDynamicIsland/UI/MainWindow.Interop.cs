@@ -112,7 +112,7 @@ public partial class MainWindow
         }
     }
 
-    private void PositionTopCenter()
+    private void PositionTopCenter(bool forceRefreshSurface = false)
     {
         try
         {
@@ -122,26 +122,30 @@ public partial class MainWindow
                 var mon = targetMonitor;
                 _brightnessService.SetTargetMonitor(mon.HMonitor);
 
-                double scaleX = mon.ScaleFactor;
-                if (scaleX <= 0)
-                {
-                    uint nativeDpi = Win32Interop.GetDpiForWindow(_hwnd);
-                    scaleX = nativeDpi > 0 ? nativeDpi / 96.0 : Math.Max(1.0, VisualTreeHelper.GetDpi(this).DpiScaleX);
-                }
-                double scaleY = scaleX;
+                // Always lock canonical DIP dimensions so resolution/DPI transitions (e.g. 1080p <-> 900p/768p/720p)
+                // can never silently mutate Width/Height into stale physical pixel values!
+                if (Math.Abs(Width - CanonicalWindowWidth) > 0.5) Width = CanonicalWindowWidth;
+                if (Math.Abs(Height - CanonicalWindowHeight) > 0.5) Height = CanonicalWindowHeight;
+
+                // Use WPF's actual live device transform so SetWindowPos physical pixels and WPF layout stay 100% synced
+                var (wpfScaleX, wpfScaleY) = GetLiveWpfDpiScale();
+                if (wpfScaleX <= 0.1) wpfScaleX = mon.ScaleFactor > 0.1 ? mon.ScaleFactor : 1.0;
+                if (wpfScaleY <= 0.1) wpfScaleY = wpfScaleX;
 
                 int monitorWidthPx = mon.BoundsPx.Right - mon.BoundsPx.Left;
-                double screenWidthDip = monitorWidthPx / scaleX;
-                double monitorLeftDip = mon.BoundsPx.Left / scaleX;
-                double monitorTopDip = (mon.BoundsPx.Top / scaleY) + _settingsService.TopOffsetPx;
-
-                Left = monitorLeftDip + (screenWidthDip - Width) / 2.0;
-                Top = monitorTopDip;
-
-                int windowWidthPx = (int)Math.Round(Width * scaleX);
-                int windowHeightPx = (int)Math.Round(Height * scaleY);
+                int windowWidthPx = (int)Math.Round(CanonicalWindowWidth * wpfScaleX);
+                int windowHeightPx = (int)Math.Round(CanonicalWindowHeight * wpfScaleY);
                 int pixelX = mon.BoundsPx.Left + (monitorWidthPx - windowWidthPx) / 2;
-                int pixelY = mon.BoundsPx.Top + (int)Math.Round(_settingsService.TopOffsetPx * scaleY);
+                int pixelY = mon.BoundsPx.Top + (int)Math.Round(_settingsService.TopOffsetPx * wpfScaleY);
+
+                Left = pixelX / wpfScaleX;
+                Top = pixelY / wpfScaleY;
+
+                uint swpFlags = Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_FRAMECHANGED;
+                if (_stateMachine.CurrentState != IslandVisualState.Hidden)
+                {
+                    swpFlags |= Win32Interop.SWP_SHOWWINDOW;
+                }
 
                 Win32Interop.SetWindowPos(
                     _hwnd,
@@ -150,16 +154,31 @@ public partial class MainWindow
                     pixelY,
                     windowWidthPx,
                     windowHeightPx,
-                    Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_SHOWWINDOW);
+                    swpFlags);
+
+                _lastMonitorBoundsPx = mon.BoundsPx;
+                _lastMonitorScale = mon.ScaleFactor;
+                _hasLastMonitorSnapshot = true;
+
+                if (forceRefreshSurface)
+                {
+                    _lastGeomLeft = double.NaN;
+                    InvalidateVisual();
+                    UnifiedMasterGrid.InvalidateVisual();
+                    UpdateWindowClickThroughState(forceSync: true);
+                    EnsureRenderLoopRunning();
+                }
 
                 AppLogger.LogInfo("PositionTopCenter",
-                    $"Monitor-aligned ({_settingsService.TargetMonitorMode}): Left={Left:F1}, Top={Top:F1}, PixelX={pixelX}, PixelY={pixelY}, Scale={scaleX:F2}");
+                    $"Monitor-aligned ({_settingsService.TargetMonitorMode}): Mon={monitorWidthPx}x{mon.BoundsPx.Bottom - mon.BoundsPx.Top}, Left={Left:F1}, Top={Top:F1}, PixelX={pixelX}, PixelY={pixelY}, WpfScale={wpfScaleX:F2}, MonScale={mon.ScaleFactor:F2}");
                 return;
             }
 
             // Fallback if HWND not ready or monitor enumeration fails
+            if (Math.Abs(Width - CanonicalWindowWidth) > 0.5) Width = CanonicalWindowWidth;
+            if (Math.Abs(Height - CanonicalWindowHeight) > 0.5) Height = CanonicalWindowHeight;
             double fallbackWidth = SystemParameters.PrimaryScreenWidth;
-            Left = (fallbackWidth - Width) / 2.0;
+            Left = (fallbackWidth - CanonicalWindowWidth) / 2.0;
             Top = _settingsService.TopOffsetPx;
             AppLogger.LogInfo("PositionTopCenter", $"SystemParameters fallback: Left={Left:F1}, Top={Top:F1}, ScreenWidthDip={fallbackWidth:F1}");
         }
@@ -169,7 +188,38 @@ public partial class MainWindow
         }
     }
 
-    private void ScheduleDebouncedReposition()
+    public void RecoverDisplayAndInputState(bool showToast = false)
+    {
+        try
+        {
+            Win32Interop.InvalidateMonitorCache();
+            RefreshCachedDpi();
+
+            // Clear any stuck drag or hover flags that could have been interrupted during fullscreen mode switch
+            _isDraggingTimeline = false;
+            _isDraggingToastSlider = false;
+            _isDraggingAppMixer = false;
+            _topHandleHoverTicks = 0;
+
+            ScheduleDebouncedReposition(forceRefreshSurface: true);
+
+            if (showToast)
+            {
+                TriggerToast(new ToastPayload(
+                    Icon: "SHIELD",
+                    Title: LocalizationService.Instance.Get("Display_ResyncToastTitle", "Display & Position Synced"),
+                    Subtitle: LocalizationService.Instance.Get("Display_ResyncToastSub", "DPI, topmost Z-order, and click-through restored"),
+                    AccentHex: "#38BDF8",
+                    Duration: TimeSpan.FromSeconds(2.4)));
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.LogError("RecoverDisplayAndInputState", "Failed recovering display state", ex);
+        }
+    }
+
+    private void ScheduleDebouncedReposition(bool forceRefreshSurface = false)
     {
         try
         {
@@ -180,14 +230,15 @@ public partial class MainWindow
             CancellationToken token = cts.Token;
 
             // 1. Reposition immediately
-            PositionTopCenter();
+            PositionTopCenter(forceRefreshSurface);
 
-            // 2. Delayed multi-phase reposition to catch OS video mode settling (e.g. after exiting exclusive fullscreen games)
+            // 2. Delayed multi-phase reposition to catch OS video mode & DPI settling
+            //    (critical after exiting/alt-tabbing exclusive fullscreen games at 900p / 768p / 720p)
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    int[] delays = [150, 400, 1000, 2500];
+                    int[] delays = [100, 300, 750, 1600, 3000];
                     foreach (int delay in delays)
                     {
                         if (token.IsCancellationRequested) return;
@@ -198,7 +249,9 @@ public partial class MainWindow
                         {
                             if (!token.IsCancellationRequested)
                             {
-                                PositionTopCenter();
+                                Win32Interop.InvalidateMonitorCache();
+                                RefreshCachedDpi();
+                                PositionTopCenter(forceRefreshSurface);
                             }
                         });
                     }
@@ -216,9 +269,10 @@ public partial class MainWindow
 
     private void OnDpiChanged(object? sender, DpiChangedEventArgs e)
     {
-        AppLogger.LogInfo("WindowLifecycle", $"DpiChanged event fired: {e.NewDpi.DpiScaleX}x{e.NewDpi.DpiScaleY} -> Scheduling reposition.");
-        Win32Interop.InvalidateMonitorCache();
-        ScheduleDebouncedReposition();
+        AppLogger.LogInfo("WindowLifecycle", $"DpiChanged event fired: {e.NewDpi.DpiScaleX}x{e.NewDpi.DpiScaleY} -> Recovering display state.");
+        _cachedDpiScaleX = e.NewDpi.DpiScaleX;
+        _cachedDpiScaleY = e.NewDpi.DpiScaleY;
+        RecoverDisplayAndInputState(showToast: false);
     }
 
     private void InitializeSystemTrayIcon()
@@ -324,8 +378,10 @@ public partial class MainWindow
             int mouseMsg = (int)(lParam.ToInt64() & 0xFFFF);
             if (mouseMsg == Win32Interop.WM_LBUTTONUP || mouseMsg == Win32Interop.WM_LBUTTONDBLCLK)
             {
+                _stateMachine.SetFullScreenHidden(false);
                 _stateMachine.SetTuckedMode(false);
                 _stateMachine.TogglePinnedExpanded();
+                RecoverDisplayAndInputState(showToast: false);
             }
             else if (mouseMsg == Win32Interop.WM_RBUTTONUP)
             {
@@ -356,16 +412,19 @@ public partial class MainWindow
         {
             int dispW = lParam.ToInt32() & 0xFFFF;
             int dispH = (lParam.ToInt32() >> 16) & 0xFFFF;
-            AppLogger.LogInfo("WndProc", $"WM_DISPLAYCHANGE received: {dispW}x{dispH} -> Scheduling reposition.");
-            Win32Interop.InvalidateMonitorCache();
-            ScheduleDebouncedReposition();
+            AppLogger.LogInfo("WndProc", $"WM_DISPLAYCHANGE received: {dispW}x{dispH} -> Recovering display, DPI & click-through state.");
+            RecoverDisplayAndInputState(showToast: false);
         }
         else if (msg == Win32Interop.WM_DPICHANGED)
         {
-            AppLogger.LogInfo("WndProc", "WM_DPICHANGED received -> Scheduling reposition.");
+            AppLogger.LogInfo("WndProc", "WM_DPICHANGED received -> Recovering display, DPI & click-through state.");
+            RecoverDisplayAndInputState(showToast: false);
+        }
+        else if (msg == Win32Interop.WM_SETTINGCHANGE)
+        {
+            // Catch workarea/DPI/taskbar resets after non-native resolution games exit
             Win32Interop.InvalidateMonitorCache();
             RefreshCachedDpi();
-            ScheduleDebouncedReposition();
         }
 
         return IntPtr.Zero;
@@ -388,12 +447,46 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// Resolution- and DPI-proof mapping from physical screen cursor coordinates to UnifiedMasterGrid DIP space.
+    /// Uses the window's physical Win32 rectangle center directly, eliminating drift when games change resolution (1080p <-> 900p/768p/720p).
+    /// </summary>
+    internal static (double GridDipX, double GridDipY) ComputeMasterGridDip(
+        double cursorPxX,
+        double cursorPxY,
+        double winLeftPx,
+        double winRightPx,
+        double winTopPx,
+        double dpiScaleX,
+        double dpiScaleY,
+        double notchScale)
+    {
+        double safeDpiX = dpiScaleX > 0.1 ? dpiScaleX : 1.0;
+        double safeDpiY = dpiScaleY > 0.1 ? dpiScaleY : 1.0;
+        double safeNotchScale = Math.Max(0.5, notchScale);
+
+        double winCenterPx = (winLeftPx + winRightPx) * 0.5;
+        double dipFromCenterX = (cursorPxX - winCenterPx) / safeDpiX;
+        double dipFromTopY = (cursorPxY - winTopPx) / safeDpiY;
+
+        double gridDipX = (MasterGridWidth * 0.5) + (dipFromCenterX / safeNotchScale);
+        double gridDipY = dipFromTopY / safeNotchScale;
+        return (gridDipX, gridDipY);
+    }
+
     private (double GridDipX, double GridDipY) ScreenCursorToMasterGridDip(Win32Interop.POINT pt)
     {
-        double winDipX = (pt.X / _cachedDpiScaleX) - Left;
-        double winDipY = (pt.Y / _cachedDpiScaleY) - Top;
         double scale = Math.Max(0.5, _settingsService.EffectiveNotchScale);
-        double winCenterX = Width / 2.0;
+        var (dpiX, dpiY) = GetLiveWpfDpiScale();
+
+        if (_hwnd != IntPtr.Zero && Win32Interop.GetWindowRect(_hwnd, out var winRect) && winRect.Right > winRect.Left)
+        {
+            return ComputeMasterGridDip(pt.X, pt.Y, winRect.Left, winRect.Right, winRect.Top, dpiX, dpiY, scale);
+        }
+
+        double winDipX = (pt.X / dpiX) - Left;
+        double winDipY = (pt.Y / dpiY) - Top;
+        double winCenterX = CanonicalWindowWidth / 2.0;
         double gridDipX = (MasterGridWidth / 2.0) + ((winDipX - winCenterX) / scale);
         double gridDipY = winDipY / scale;
         return (gridDipX, gridDipY);
@@ -447,7 +540,7 @@ public partial class MainWindow
     /// Dynamically toggles WS_EX_TRANSPARENT on the Win32 layered window so that
     /// clicks outside the exact Dynamic Island body pass 100% directly to Chrome and other apps underneath.
     /// </summary>
-    private void UpdateWindowClickThroughState()
+    private void UpdateWindowClickThroughState(bool forceSync = false)
     {
         if (_hwnd == IntPtr.Zero) return;
 
@@ -462,10 +555,23 @@ public partial class MainWindow
         bool cursorInside = IsCursorInsideIslandBounds();
         bool shouldBeClickThrough = isAltBypass || isHidden || isScreenshotLocked || (!cursorInside && !isDraggingControl);
 
-        if (shouldBeClickThrough != _isWindowClickThrough)
+        // Verify live Win32 style when forceSync is requested OR whenever cursor is inside
+        // (guarantees DWM/fullscreen resolution resets can never leave WS_EX_TRANSPARENT stuck ON!)
+        int currentExStyle = 0;
+        bool liveStyleMismatch = false;
+        if (forceSync || !shouldBeClickThrough)
+        {
+            currentExStyle = Win32Interop.GetWindowLong(_hwnd, Win32Interop.GWL_EXSTYLE);
+            bool actualTransparent = (currentExStyle & Win32Interop.WS_EX_TRANSPARENT) != 0;
+            liveStyleMismatch = actualTransparent != shouldBeClickThrough;
+        }
+
+        if (forceSync || liveStyleMismatch || shouldBeClickThrough != _isWindowClickThrough)
         {
             _isWindowClickThrough = shouldBeClickThrough;
-            int exStyle = Win32Interop.GetWindowLong(_hwnd, Win32Interop.GWL_EXSTYLE);
+            int exStyle = currentExStyle != 0 ? currentExStyle : Win32Interop.GetWindowLong(_hwnd, Win32Interop.GWL_EXSTYLE);
+            exStyle |= Win32Interop.WS_EX_TOOLWINDOW | Win32Interop.WS_EX_TOPMOST;
+
             if (shouldBeClickThrough)
             {
                 exStyle |= Win32Interop.WS_EX_TRANSPARENT;
@@ -486,6 +592,15 @@ public partial class MainWindow
             }
 
             Win32Interop.SetWindowLong(_hwnd, Win32Interop.GWL_EXSTYLE, exStyle);
+
+            if (forceSync || liveStyleMismatch)
+            {
+                Win32Interop.SetWindowPos(
+                    _hwnd,
+                    Win32Interop.HWND_TOPMOST,
+                    0, 0, 0, 0,
+                    Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_FRAMECHANGED);
+            }
         }
 
         if (!cursorInside && !isDraggingControl && _stateMachine.IsHovered && !_collapseDebounceTimer.IsEnabled)
@@ -875,6 +990,8 @@ public partial class MainWindow
                     list.Add(IslandDashboardTab.TodoAndWater); break;
                 case "Pomodoro" when _settingsService.ShowTabPomodoro:
                     list.Add(IslandDashboardTab.Pomodoro); break;
+                case "QuickNotes" when _settingsService.ShowTabNotes:
+                    list.Add(IslandDashboardTab.QuickNotes); break;
                 case "CalendarSchedule" when _settingsService.ShowTabCalendar:
                     list.Add(IslandDashboardTab.CalendarSchedule); break;
                 case "Weather" when _settingsService.ShowTabWeather:
@@ -920,6 +1037,7 @@ public partial class MainWindow
             IslandDashboardTab.MediaLyrics => ("GeomMusic", loc.IsEnglish ? "Music" : "Musik"),
             IslandDashboardTab.TodoAndWater => ("GeomChecklist", loc.IsEnglish ? "To-Do" : "Tugas"),
             IslandDashboardTab.Pomodoro => ("GeomFocusTimer", loc.IsEnglish ? "Focus" : "Fokus"),
+            IslandDashboardTab.QuickNotes => ("GeomQuickNote", loc.IsEnglish ? "Notes" : "Catatan"),
             IslandDashboardTab.AppShortcuts => ("GeomAppGrid", loc.IsEnglish ? "Shortcuts" : "Pintasan"),
             IslandDashboardTab.PerformanceMonitor => ("GeomCpuPulse", loc.IsEnglish ? "Perf" : "Performa"),
             IslandDashboardTab.FileShelf => ("GeomFolderTray", loc.IsEnglish ? "Shelf" : "Rak File"),

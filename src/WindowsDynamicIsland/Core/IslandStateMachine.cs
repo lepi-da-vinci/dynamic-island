@@ -23,7 +23,8 @@ public enum IslandDashboardTab
     AppShortcuts = 6,
     PerformanceMonitor = 7,
     FileShelf = 8,
-    Wifi = 9
+    Wifi = 9,
+    QuickNotes = 10
 }
 
 public enum ToastSliderKind

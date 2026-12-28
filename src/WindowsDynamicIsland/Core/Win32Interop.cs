@@ -25,8 +25,17 @@ public static class Win32Interop
     public const int WM_ENDSESSION = 0x0016;
     public const int WM_DISPLAYCHANGE = 0x007E;
     public const int WM_DPICHANGED = 0x02E0;
+    public const int WM_SETTINGCHANGE = 0x001A;
     public const int WM_POWERBROADCAST = 0x0218;
     public const int WM_HOTKEY = 0x0312;
+
+    // Keep Awake / Caffeine Mode (Native Win32 Power Execution State)
+    public const uint ES_CONTINUOUS = 0x80000000;
+    public const uint ES_SYSTEM_REQUIRED = 0x00000001;
+    public const uint ES_DISPLAY_REQUIRED = 0x00000002;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern uint SetThreadExecutionState(uint esFlags);
 
     public const uint MOD_ALT = 0x0001;
     public const uint MOD_NOREPEAT = 0x4000;
@@ -400,15 +409,8 @@ public static class Win32Interop
 
     public static bool IsFullScreenAppActive(IntPtr ownHwnd = default, IntPtr targetMonitor = default)
     {
-        if (SHQueryUserNotificationState(out var state) == 0)
-        {
-            if (state == QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN)
-            {
-                return true;
-            }
-        }
-
-        // Detect Borderless Fullscreen (games, YouTube/MPC-HC/VLC fullscreen, Remote Desktop, etc.)
+        // Always inspect the active foreground window FIRST so a stale QUNS_RUNNING_D3D_FULL_SCREEN
+        // flag after exiting/alt-tabbing out of a non-native resolution game never keeps the island hidden on Desktop.
         IntPtr fg = GetForegroundWindow();
         if (fg == IntPtr.Zero || fg == ownHwnd || IsIconic(fg) || !IsWindowVisible(fg))
         {
@@ -430,6 +432,13 @@ public static class Win32Interop
             return false;
         }
 
+        if (SHQueryUserNotificationState(out var state) == 0 &&
+            state == QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN)
+        {
+            return true;
+        }
+
+        // Detect Borderless Fullscreen (games, YouTube/MPC-HC/VLC fullscreen, Remote Desktop, etc.)
         var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
         if (!GetMonitorInfo(fgMonitor, ref mi) || !GetWindowRect(fg, out var rect))
         {

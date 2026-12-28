@@ -275,6 +275,7 @@ public partial class MainWindow
             capsuleGeom.Freeze();
 
             UnifiedNotchPath.Data = capsuleGeom;
+            UnifiedNotchSheenPath.Data = capsuleGeom;
             UnifiedNotchRimPath.Data = capsuleGeom;
             return;
         }
@@ -298,6 +299,7 @@ public partial class MainWindow
         fillGeom.Freeze();
 
         UnifiedNotchPath.Data = fillGeom;
+        UnifiedNotchSheenPath.Data = fillGeom;
 
         var rimGeom = new StreamGeometry();
         using (StreamGeometryContext ctx = rimGeom.Open())

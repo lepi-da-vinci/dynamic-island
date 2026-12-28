@@ -20,6 +20,7 @@ public partial class SettingsWindow : Window
     private readonly TodoAndWaterService _todoAndWaterService;
     private readonly FileShelfService _fileShelfService;
     private readonly Action _onTuckRequested;
+    private readonly Action? _onResyncDisplay;
     private readonly BatteryChargeLimitService _batteryLimitService;
     private readonly DispatcherTimer _liveTelemetryTimer;
     private readonly List<Border> _primaryCardBorders = [];
@@ -50,7 +51,8 @@ public partial class SettingsWindow : Window
         TodoAndWaterService todoAndWaterService,
         FileShelfService fileShelfService,
         Action onTuckRequested,
-        BatteryChargeLimitService? batteryLimitService = null)
+        BatteryChargeLimitService? batteryLimitService = null,
+        Action? onResyncDisplay = null)
     {
         InitializeComponent();
         SetupAllSegmentedSliders();
@@ -63,6 +65,7 @@ public partial class SettingsWindow : Window
         _todoAndWaterService = todoAndWaterService;
         _fileShelfService = fileShelfService;
         _onTuckRequested = onTuckRequested;
+        _onResyncDisplay = onResyncDisplay;
         _batteryLimitService = batteryLimitService ?? new();
 
         _liveTelemetryTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.0) };
@@ -214,6 +217,7 @@ public partial class SettingsWindow : Window
 
             switch (_settings.IslandSurfaceTheme)
             {
+                case "LiquidGlass": SurfLiquidGlassBtn.IsChecked = true; break;
                 case "Monochrome": SurfMonochromeBtn.IsChecked = true; break;
                 case "MidnightCarbon": SurfCarbonBtn.IsChecked = true; break;
                 case "FrostedGraphite": SurfGraphiteBtn.IsChecked = true; break;
@@ -553,6 +557,7 @@ public partial class SettingsWindow : Window
                 "MediaLyrics" => ("Settings_TabMusic", "Settings_TabMusicSub"),
                 "TodoAndWater" => ("Settings_TabTodo", "Settings_TabTodoSub"),
                 "Pomodoro" => ("Settings_TabFocus", "Settings_TabFocusSub"),
+                "QuickNotes" => ("Settings_TabNotes", "Settings_TabNotesSub"),
                 "CalendarSchedule" => ("Settings_TabCalendar", "Settings_TabCalendarSub"),
                 "Weather" => ("Settings_TabWeather", "Settings_TabWeatherSub"),
                 "NotificationHistory" => ("Settings_TabNotifications", "Settings_TabNotificationsSub"),
@@ -567,6 +572,7 @@ public partial class SettingsWindow : Window
                 "MediaLyrics" => _settings.ShowTabMedia,
                 "TodoAndWater" => _settings.ShowTabTodo,
                 "Pomodoro" => _settings.ShowTabPomodoro,
+                "QuickNotes" => _settings.ShowTabNotes,
                 "CalendarSchedule" => _settings.ShowTabCalendar,
                 "Weather" => _settings.ShowTabWeather,
                 "NotificationHistory" => _settings.ShowTabNotifications,
@@ -675,6 +681,7 @@ public partial class SettingsWindow : Window
                     case "MediaLyrics": _settings.ShowTabMedia = next; toggle.IsChecked = _settings.ShowTabMedia; break;
                     case "TodoAndWater": _settings.ShowTabTodo = next; toggle.IsChecked = _settings.ShowTabTodo; break;
                     case "Pomodoro": _settings.ShowTabPomodoro = next; toggle.IsChecked = _settings.ShowTabPomodoro; break;
+                    case "QuickNotes": _settings.ShowTabNotes = next; toggle.IsChecked = _settings.ShowTabNotes; break;
                     case "CalendarSchedule": _settings.ShowTabCalendar = next; toggle.IsChecked = _settings.ShowTabCalendar; break;
                     case "Weather": _settings.ShowTabWeather = next; toggle.IsChecked = _settings.ShowTabWeather; break;
                     case "NotificationHistory": _settings.ShowTabNotifications = next; toggle.IsChecked = _settings.ShowTabNotifications; break;
@@ -1084,6 +1091,11 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void OnResyncDisplayClicked(object sender, RoutedEventArgs e)
+    {
+        _onResyncDisplay?.Invoke();
+    }
+
     private void OnTargetMonitorClicked(object sender, RoutedEventArgs e)
     {
         if (_isLoadingUi || sender is not RadioButton rb || rb.Tag is not string mode) return;
@@ -1143,6 +1155,15 @@ public partial class SettingsWindow : Window
 
         switch (preset)
         {
+            case "LiquidGlass":
+                _settings.IslandSurfaceTheme = "LiquidGlass";
+                _settings.AccentTheme = "Auto";
+                _settings.RimGlowStyle = "PrismGlass";
+                _settings.ShowContourRim = true;
+                _settings.NotchCornerStyle = "Squircle";
+                _settings.NotchBackgroundOpacity = 0.94;
+                _settings.GlowIntensity = 1.0;
+                break;
             case "Titanium":
                 _settings.IslandSurfaceTheme = "FrostedGraphite";
                 _settings.AccentTheme = "Cyan";
@@ -1234,6 +1255,12 @@ public partial class SettingsWindow : Window
 
             var (winBg, sidebarBg, cardBg, subCardBg, frameBorder) = _settings.IslandSurfaceTheme switch
             {
+                "LiquidGlass" => (
+                    Color.FromRgb(9, 13, 22),
+                    Color.FromRgb(6, 9, 16),
+                    Color.FromRgb(18, 25, 40),
+                    Color.FromRgb(11, 16, 28),
+                    Color.FromArgb(64, 186, 230, 253)),
                 "OledBlack" => (
                     Color.FromRgb(6, 6, 8),
                     Color.FromRgb(2, 2, 4),
@@ -1423,6 +1450,7 @@ public partial class SettingsWindow : Window
 
             (Color surfTop, Color surfBottom, string surfLabel) = _settings.IslandSurfaceTheme switch
             {
+                "LiquidGlass" => (Color.FromArgb(alpha, 6, 10, 18), Color.FromArgb(alpha, 16, 23, 38), "Liquid Glass"),
                 "MidnightCarbon" => (Color.FromArgb(alpha, 5, 8, 15), Color.FromArgb(alpha, 16, 25, 44), "Midnight Carbon"),
                 "FrostedGraphite" => (Color.FromArgb(alpha, 13, 14, 19), Color.FromArgb(alpha, 28, 30, 39), "Titanium Graphite"),
                 "CyberMatrix" => (Color.FromArgb(alpha, 3, 12, 10), Color.FromArgb(alpha, 9, 32, 25), "Cyber Matrix"),

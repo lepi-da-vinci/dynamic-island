@@ -11,10 +11,10 @@
 
         <!-- Top Main Weather Glass Card -->
         <Border Grid.Row="0"
-                Background="#0EFFFFFF"
-                BorderBrush="#1CFFFFFF"
+                Background="{StaticResource LiquidGlassCardBrush}"
+                BorderBrush="{StaticResource LiquidGlassTopLitBorderBrush}"
                 BorderThickness="1"
-                CornerRadius="13"
+                CornerRadius="15"
                 Padding="11,9"
                 Margin="0,0,0,8">
             <Grid>

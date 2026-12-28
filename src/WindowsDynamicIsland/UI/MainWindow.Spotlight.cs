@@ -166,7 +166,35 @@ public partial class MainWindow
                 int applied = _brightnessService.SetBrightnessPercent(pct);
                 ShowBrightnessToast(applied);
                 _settingsWindow?.RefreshSystemControlCenterCard();
-            });
+            },
+            addNote: noteText =>
+            {
+                var created = _quickNotesService.AddQuickNoteFromText(noteText);
+                _notesTabView?.SelectNote(created.Id);
+                TriggerToast(new ToastPayload(
+                    Icon: "CLIPBOARD",
+                    Title: LocalizationService.Instance.Get("Notes_SavedToast", "Quick Note Saved"),
+                    Subtitle: created.Title,
+                    AccentHex: created.AccentHex,
+                    Duration: TimeSpan.FromSeconds(2.4)));
+            },
+            toggleKeepAwake: dur => ToggleKeepAwake(dur),
+            setFocusSound: mode =>
+            {
+                if (mode == FocusSoundscape.None) _focusAudioService.Stop();
+                else _focusAudioService.ToggleSoundscape(mode);
+
+                TriggerToast(new ToastPayload(
+                    Icon: "VOLUME",
+                    Title: _focusAudioService.IsPlaying
+                        ? FocusAmbientAudioService.GetDisplayName(_focusAudioService.ActiveSoundscape)
+                        : (LocalizationService.Instance.IsEnglish ? "Focus Sound: Off" : "Suara Fokus: Mati"),
+                    Subtitle: LocalizationService.Instance.IsEnglish ? "Procedural ambient focus audio" : "Audio ambient fokus bawaan",
+                    AccentHex: _focusAudioService.IsPlaying ? "#38BDF8" : "#94A3B8",
+                    Duration: TimeSpan.FromSeconds(2.2)));
+            },
+            resyncDisplay: () => RecoverDisplayAndInputState(showToast: true),
+            translateText: (srcLang, dstLang, text) => _ = RunSpotlightTranslateAsync(srcLang, dstLang, text));
 
         RefreshSpotlightItemSelection();
 
@@ -271,6 +299,51 @@ public partial class MainWindow
         finally
         {
             CloseSpotlight();
+        }
+    }
+
+    private async Task RunSpotlightTranslateAsync(string srcLang, string dstLang, string text)
+    {
+        try
+        {
+            var loc = LocalizationService.Instance;
+            TriggerToast(new ToastPayload(
+                Icon: "SHIELD",
+                Title: loc.Get("Spotlight_Translating", "Translating..."),
+                Subtitle: $"{srcLang.ToUpperInvariant()} -> {dstLang.ToUpperInvariant()} • {text}",
+                AccentHex: "#38BDF8",
+                Duration: TimeSpan.FromSeconds(3.0)));
+
+            string? translated = await SpotlightSearchService.TranslateAsync(srcLang, dstLang, text);
+            if (!string.IsNullOrWhiteSpace(translated))
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    try { Clipboard.SetText(translated); } catch { }
+                    TriggerToast(new ToastPayload(
+                        Icon: "CLIPBOARD",
+                        Title: loc.Get("Spotlight_TranslatedTitle", "Translation Copied"),
+                        Subtitle: translated,
+                        AccentHex: "#22C55E",
+                        Duration: TimeSpan.FromSeconds(4.2)));
+                });
+            }
+            else
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    TriggerToast(new ToastPayload(
+                        Icon: "SHIELD",
+                        Title: loc.IsEnglish ? "Translation Failed" : "Terjemahan Gagal",
+                        Subtitle: loc.IsEnglish ? "Check internet connection and retry" : "Periksa koneksi internet lalu coba lagi",
+                        AccentHex: "#FB7185",
+                        Duration: TimeSpan.FromSeconds(2.6)));
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.LogError("RunSpotlightTranslateAsync", "Spotlight translation error", ex);
         }
     }
 

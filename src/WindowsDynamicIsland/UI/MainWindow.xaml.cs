@@ -41,6 +41,9 @@ public partial class MainWindow : Window
     private readonly CalendarScheduleService _calendarService = new();
     private readonly FileShelfShareService _fileShelfShareService = new();
     private readonly WifiService _wifiService = new();
+    private readonly QuickNotesService _quickNotesService = new();
+    private readonly KeepAwakeService _keepAwakeService = new();
+    private readonly FocusAmbientAudioService _focusAudioService = new();
     private WindowsFlyoutSuppressor? _flyoutSuppressor;
 
     private readonly DispatcherTimer _oneSecondTimer;
@@ -56,6 +59,12 @@ public partial class MainWindow : Window
     private Rectangle[] _expWaveRectangles = [];
 
     private const double MasterGridWidth = 760.0;
+    private const double CanonicalWindowWidth = 1140.0;
+    private const double CanonicalWindowHeight = 465.0;
+
+    private Win32Interop.RECT _lastMonitorBoundsPx;
+    private double _lastMonitorScale;
+    private bool _hasLastMonitorSnapshot;
 
     private IntPtr _hwnd;
     private Win32Interop.NOTIFYICONDATA _trayIconData;
@@ -110,6 +119,7 @@ public partial class MainWindow : Window
     private Tabs.WeatherTabView? _weatherTabView;
     private Tabs.NotificationHistoryTabView? _notifHistoryTabView;
     private Tabs.WifiTabView? _wifiTabView;
+    private Tabs.QuickNotesTabView? _notesTabView;
     private readonly HashSet<string> _firedCalendarReminders = new(StringComparer.Ordinal);
     private int _lastReminderMinuteChecked = -1;
     private ImageSource? _lastCrossfadeThumb;
@@ -119,6 +129,7 @@ public partial class MainWindow : Window
     private static readonly HashSet<string> MonochromeExcludedNames =
     [
         "UnifiedNotchPath",
+        "UnifiedNotchSheenPath",
         "UnifiedNotchRimPath",
         "AmbientGlowBorder"
     ];
@@ -251,6 +262,9 @@ public partial class MainWindow : Window
         _notificationHistoryService.HistoryChanged += () => Dispatcher.InvokeAsync(() => _notifHistoryTabView?.Refresh());
         _weatherService.WeatherUpdated += _ => Dispatcher.InvokeAsync(() => _weatherTabView?.Refresh());
         _calendarService.ScheduleChanged += () => Dispatcher.InvokeAsync(() => _calendarTabView?.Refresh());
+        _quickNotesService.NotesChanged += () => Dispatcher.InvokeAsync(() => _notesTabView?.Refresh());
+        _keepAwakeService.StateChanged += _ => Dispatcher.InvokeAsync(UpdateKeepAwakeUi);
+        _focusAudioService.StateChanged += () => Dispatcher.InvokeAsync(UpdateFocusSoundUi);
         _fileShelfShareService.FileReceivedFromPhone += OnFileReceivedFromPhone;
         _flyoutSuppressor = new WindowsFlyoutSuppressor(_settingsService.SuppressWindowsNativeOsd);
         LocalizationService.Instance.LanguageChanged += () => Dispatcher.InvokeAsync(ApplyLocalization);
@@ -340,6 +354,9 @@ public partial class MainWindow : Window
         _hardwareService.Dispose();
         _updateService.Dispose();
         _fileShelfShareService.Dispose();
+        _quickNotesService.Dispose();
+        _keepAwakeService.Dispose();
+        _focusAudioService.Dispose();
         _flyoutSuppressor?.Dispose();
         Microsoft.Win32.SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
@@ -380,16 +397,52 @@ public partial class MainWindow : Window
         }
     }
 
-    private void RefreshCachedDpi()
+    private (double ScaleX, double ScaleY) GetLiveWpfDpiScale()
     {
         try
         {
-            DpiScale dpi = VisualTreeHelper.GetDpi(this);
-            if (dpi.DpiScaleX > 0.1) _cachedDpiScaleX = dpi.DpiScaleX;
-            if (dpi.DpiScaleY > 0.1) _cachedDpiScaleY = dpi.DpiScaleY;
+            var src = PresentationSource.FromVisual(this);
+            if (src?.CompositionTarget != null)
+            {
+                var m = src.CompositionTarget.TransformToDevice;
+                if (m.M11 > 0.1 && m.M22 > 0.1)
+                {
+                    _cachedDpiScaleX = m.M11;
+                    _cachedDpiScaleY = m.M22;
+                    return (m.M11, m.M22);
+                }
+            }
         }
         catch { }
+
+        try
+        {
+            DpiScale dpi = VisualTreeHelper.GetDpi(this);
+            if (dpi.DpiScaleX > 0.1 && dpi.DpiScaleY > 0.1)
+            {
+                _cachedDpiScaleX = dpi.DpiScaleX;
+                _cachedDpiScaleY = dpi.DpiScaleY;
+                return (dpi.DpiScaleX, dpi.DpiScaleY);
+            }
+        }
+        catch { }
+
+        if (_hwnd != IntPtr.Zero)
+        {
+            uint nativeDpi = Win32Interop.GetDpiForWindow(_hwnd);
+            if (nativeDpi >= 48)
+            {
+                double s = nativeDpi / 96.0;
+                _cachedDpiScaleX = s;
+                _cachedDpiScaleY = s;
+                return (s, s);
+            }
+        }
+
+        return (Math.Max(0.5, _cachedDpiScaleX), Math.Max(0.5, _cachedDpiScaleY));
     }
+
+    private void RefreshCachedDpi() => _ = GetLiveWpfDpiScale();
 
     private void OnAppSettingsChanged() => Dispatcher.InvokeAsync(ApplyAppSettings);
 
@@ -430,6 +483,25 @@ public partial class MainWindow : Window
             var targetMonitor = Win32Interop.ResolveTargetMonitor(_settingsService.TargetMonitorMode);
             IntPtr targetHMonitor = targetMonitor?.HMonitor ?? IntPtr.Zero;
 
+            // Self-heal if display resolution or DPI scale changed silently (e.g. D3D exclusive fullscreen game 1080p <-> 900p/768p/720p)
+            if (targetMonitor != null)
+            {
+                bool boundsChanged = !_hasLastMonitorSnapshot ||
+                                     targetMonitor.BoundsPx.Left != _lastMonitorBoundsPx.Left ||
+                                     targetMonitor.BoundsPx.Top != _lastMonitorBoundsPx.Top ||
+                                     targetMonitor.BoundsPx.Right != _lastMonitorBoundsPx.Right ||
+                                     targetMonitor.BoundsPx.Bottom != _lastMonitorBoundsPx.Bottom ||
+                                     Math.Abs(targetMonitor.ScaleFactor - _lastMonitorScale) > 0.01;
+                bool sizeDrifted = Math.Abs(Width - CanonicalWindowWidth) > 1.0 || Math.Abs(Height - CanonicalWindowHeight) > 1.0;
+
+                if (boundsChanged || sizeDrifted)
+                {
+                    AppLogger.LogInfo("OneSecondTick",
+                        $"Display/window drift detected (BoundsChanged={boundsChanged}, SizeDrifted={sizeDrifted}, Width={Width:F1}, Scale={targetMonitor.ScaleFactor:F2}) -> Recovering display & input state.");
+                    RecoverDisplayAndInputState(showToast: false);
+                }
+            }
+
             if (_settingsService.AutoHideFullScreen)
             {
                 bool fullScreen = Win32Interop.IsFullScreenAppActive(_hwnd, targetHMonitor);
@@ -438,13 +510,14 @@ public partial class MainWindow : Window
 
                 if (wasFullScreen && !fullScreen)
                 {
-                    AppLogger.LogInfo("FullScreenCheck", "Exited full screen app -> Scheduling reposition.");
-                    ScheduleDebouncedReposition();
+                    AppLogger.LogInfo("FullScreenCheck", "Exited full screen app -> Recovering display, surface & hit-test state.");
+                    RecoverDisplayAndInputState(showToast: false);
                 }
             }
             else if (_stateMachine.IsFullScreenHidden)
             {
                 _stateMachine.SetFullScreenHidden(false);
+                RecoverDisplayAndInputState(showToast: false);
             }
 
             if (_hwnd != IntPtr.Zero && _stateMachine.CurrentState != IslandVisualState.Hidden && !_stateMachine.IsFullScreenHidden)
@@ -455,12 +528,14 @@ public partial class MainWindow : Window
                     var rcMon = targetMonitor.BoundsPx;
                     int monitorCenterPx = rcMon.Left + (rcMon.Right - rcMon.Left) / 2;
                     int windowCenterPx = (currentRect.Left + currentRect.Right) / 2;
+                    var (_, wpfScaleY) = GetLiveWpfDpiScale();
+                    int expectedTopPx = rcMon.Top + (int)Math.Round(_settingsService.TopOffsetPx * wpfScaleY);
                     if (Math.Abs(windowCenterPx - monitorCenterPx) > 4 ||
-                        Math.Abs(currentRect.Top - (rcMon.Top + (int)Math.Round(_settingsService.TopOffsetPx * targetMonitor.ScaleFactor))) > 6)
+                        Math.Abs(currentRect.Top - expectedTopPx) > 6)
                     {
                         AppLogger.LogInfo("OneSecondTick",
                             $"Re-aligning island to target monitor ({_settingsService.TargetMonitorMode}): WinCenter={windowCenterPx}, TargetCenter={monitorCenterPx}.");
-                        PositionTopCenter();
+                        PositionTopCenter(forceRefreshSurface: true);
                     }
                     else
                     {
@@ -482,6 +557,7 @@ public partial class MainWindow : Window
             }
 
             _pomodoroService.TickOneSecond();
+            _keepAwakeService.TickOneSecond();
             UpdatePomodoroAndClockUi();
 
             // Check today's upcoming Calendar agenda reminders once per minute change
@@ -547,7 +623,8 @@ public partial class MainWindow : Window
                     _todoAndWaterService,
                     _fileShelfService,
                     () => OnManualTuckClick(this, new RoutedEventArgs()),
-                    _batteryLimitService);
+                    _batteryLimitService,
+                    () => RecoverDisplayAndInputState(showToast: true));
 
                 _settingsWindow.ClosedCallback = () =>
                 {
@@ -599,6 +676,9 @@ public partial class MainWindow : Window
             byte surfaceAlpha = (byte)Math.Clamp((int)Math.Round(_settingsService.NotchBackgroundOpacity * 255.0), 200, 255);
             (Color topSurface, Color bottomSurface) = _settingsService.IslandSurfaceTheme switch
             {
+                "LiquidGlass" => (
+                    Color.FromArgb((byte)Math.Clamp((int)Math.Round(surfaceAlpha * 0.94), 192, 245), 6, 10, 18),
+                    Color.FromArgb((byte)Math.Clamp((int)Math.Round(surfaceAlpha * 0.97), 205, 252), 16, 23, 38)),
                 "MidnightCarbon" => (
                     Color.FromArgb(surfaceAlpha, 5, 8, 15),
                     Color.FromArgb(surfaceAlpha, 14, 22, 38)),
@@ -810,6 +890,8 @@ public partial class MainWindow : Window
             PositionTopCenter();
             ApplyLocalization();
             UpdateHardwareUi();
+            UpdateKeepAwakeUi();
+            UpdateFocusSoundUi();
             UpdatePomodoroAndClockUi();
             UpdateTodoAndWaterUi();
             UpdateMediaAndLyricsUi();
@@ -892,6 +974,7 @@ public partial class MainWindow : Window
             ["MediaLyrics"] = TabMediaBtn,
             ["TodoAndWater"] = TabTodoBtn,
             ["Pomodoro"] = TabPomodoroBtn,
+            ["QuickNotes"] = TabNotesBtn,
             ["CalendarSchedule"] = TabCalendarBtn,
             ["Weather"] = TabWeatherBtn,
             ["NotificationHistory"] = TabNotifBtn,
@@ -905,6 +988,7 @@ public partial class MainWindow : Window
             ["MediaLyrics"] = PageDot0,
             ["TodoAndWater"] = PageDot1,
             ["Pomodoro"] = PageDot2,
+            ["QuickNotes"] = PageDotNotes,
             ["CalendarSchedule"] = PageDotCal,
             ["Weather"] = PageDotWeather,
             ["NotificationHistory"] = PageDotNotif,
@@ -917,6 +1001,7 @@ public partial class MainWindow : Window
         TabMediaBtn.Visibility = _settingsService.ShowTabMedia ? Visibility.Visible : Visibility.Collapsed;
         TabTodoBtn.Visibility = _settingsService.ShowTabTodo ? Visibility.Visible : Visibility.Collapsed;
         TabPomodoroBtn.Visibility = _settingsService.ShowTabPomodoro ? Visibility.Visible : Visibility.Collapsed;
+        TabNotesBtn.Visibility = _settingsService.ShowTabNotes ? Visibility.Visible : Visibility.Collapsed;
         TabCalendarBtn.Visibility = _settingsService.ShowTabCalendar ? Visibility.Visible : Visibility.Collapsed;
         TabWeatherBtn.Visibility = _settingsService.ShowTabWeather ? Visibility.Visible : Visibility.Collapsed;
         TabNotifBtn.Visibility = _settingsService.ShowTabNotifications ? Visibility.Visible : Visibility.Collapsed;
@@ -990,18 +1075,9 @@ public partial class MainWindow : Window
         {
             Dispatcher.InvokeAsync(() =>
             {
-                AppLogger.LogInfo("SystemEvents", "PowerModes.Resume -> Repositioning TopCenter and ensuring render loop running.");
-                ScheduleDebouncedReposition();
+                AppLogger.LogInfo("SystemEvents", "PowerModes.Resume -> Recovering display, DPI, Z-order, and click-through state.");
                 _stateMachine.SetFullScreenHidden(false);
-                EnsureRenderLoopRunning();
-                if (_hwnd != IntPtr.Zero)
-                {
-                    Win32Interop.SetWindowPos(
-                        _hwnd,
-                        Win32Interop.HWND_TOPMOST,
-                        0, 0, 0, 0,
-                        Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_SHOWWINDOW | Win32Interop.SWP_NOACTIVATE);
-                }
+                RecoverDisplayAndInputState(showToast: false);
             });
         }
         else if (e.Mode == Microsoft.Win32.PowerModes.Suspend)
@@ -1012,13 +1088,9 @@ public partial class MainWindow : Window
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
     {
-        AppLogger.LogInfo("SystemEvents", "OnDisplaySettingsChanged detected -> Scheduling reposition.");
+        AppLogger.LogInfo("SystemEvents", "OnDisplaySettingsChanged detected -> Recovering display, DPI, and input state.");
         Win32Interop.InvalidateMonitorCache();
-        Dispatcher.InvokeAsync(() =>
-        {
-            ScheduleDebouncedReposition();
-            EnsureRenderLoopRunning();
-        });
+        Dispatcher.InvokeAsync(() => RecoverDisplayAndInputState(showToast: false));
     }
 
     private void OnWindowDeactivated(object? sender, EventArgs e)

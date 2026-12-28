@@ -77,6 +77,43 @@
         <Geometry x:Key="GeomColorPicker">M20.71,5.63L18.37,3.29C17.98,2.9 17.35,2.9 16.96,3.29L13.84,6.41L11.91,4.5L10.5,5.91L11.92,7.33L3,16.25V21H7.75L16.67,12.08L18.09,13.5L19.5,12.09L17.58,10.17L20.7,7.05C21.1,6.65 21.1,6 20.71,5.63M6.92,19L5,17.08L13.06,9.02L14.98,10.94L6.92,19Z</Geometry>
         <Geometry x:Key="GeomScreenshot">M4,4H7V6H6V7H4V4M17,4H20V7H18V6H17V4M4,17H6V18H7V20H4V17M18,17H20V20H17V18H18V17M9,7H15V9H9V7M7,9H9V15H7V9M15,9H17V15H15V9M9,15H15V17H9V15Z</Geometry>
         <Geometry x:Key="GeomStopwatch">M15,1H9V3H15V1M11,14H13V8H11V14M19.03,7.39L20.45,5.97C20.02,5.46 19.55,5 19.04,4.56L17.62,5.98C16.07,4.74 14.12,4 12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22C17,22 21,17.97 21,13C21,10.88 20.26,8.93 19.03,7.39Z</Geometry>
+        <Geometry x:Key="GeomQuickNote">M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20M8,12H16V14H8V12M8,16H13V18H8V16Z</Geometry>
+        <Geometry x:Key="GeomCoffeeAwake">M2,21V19H20V21H2M20,8V5H18V8H20M20,3A2,2 0 0,1 22,5V8A2,2 0 0,1 20,10H18V13A4,4 0 0,1 14,17H8A4,4 0 0,1 4,13V3H20M16,5H6V13A2,2 0 0,0 8,15H14A2,2 0 0,0 16,13V5Z</Geometry>
+        <Geometry x:Key="GeomSoundWave">M11,3H13V21H11V3M7,7H9V17H7V7M15,7H17V17H15V7M3,10H5V14H3V10M19,10H21V14H19V10Z</Geometry>
+        <Geometry x:Key="GeomTranslate">M12.87,15.07L10.33,12.56L10.36,12.53C12.1,10.59 13.34,8.36 14.07,6H17V4H10V2H8V4H1V6H12.17C11.5,7.92 10.44,9.75 9,11.35C8.07,10.32 7.3,9.19 6.69,8H4.69C5.42,9.63 6.42,11.17 7.67,12.56L2.58,17.58L4,19L9,14L12.11,17.11L12.87,15.07M18.5,10H16.5L12,22H14L15.12,19H19.87L21,22H23L18.5,10M15.88,17L17.5,12.67L19.12,17H15.88Z</Geometry>
+        <Geometry x:Key="GeomExportFile">M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z</Geometry>
+
+        <!-- LIQUID GLASS DESIGN SYSTEM BRUSHES (macOS Tahoe / iOS 26 Refraction Aesthetics) -->
+        <LinearGradientBrush x:Key="LiquidGlassCardBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#17FFFFFF" Offset="0.0"/>
+            <GradientStop Color="#0BFFFFFF" Offset="0.48"/>
+            <GradientStop Color="#08FFFFFF" Offset="1.0"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="LiquidGlassTopLitBorderBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#3AFFFFFF" Offset="0.0"/>
+            <GradientStop Color="#1BFFFFFF" Offset="0.35"/>
+            <GradientStop Color="#0EFFFFFF" Offset="0.82"/>
+            <GradientStop Color="#22FFFFFF" Offset="1.0"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="LiquidGlassHeaderPillBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#1BFFFFFF" Offset="0.0"/>
+            <GradientStop Color="#0EFFFFFF" Offset="1.0"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="LiquidGlassDockBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#26FFFFFF" Offset="0.0"/>
+            <GradientStop Color="#14FFFFFF" Offset="0.55"/>
+            <GradientStop Color="#1CFFFFFF" Offset="1.0"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="LiquidGlassNotchSheenBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+            <GradientStop Color="#17FFFFFF" Offset="0.0"/>
+            <GradientStop Color="#06FFFFFF" Offset="0.22"/>
+            <GradientStop Color="#00FFFFFF" Offset="0.58"/>
+            <GradientStop Color="#0BFFFFFF" Offset="1.0"/>
+        </LinearGradientBrush>
 
         <Style x:Key="SidePeekPillButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="#1AFFFFFF"/>
@@ -151,10 +188,10 @@
         </Style>
 
         <Style x:Key="IslandIconButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#18FFFFFF"/>
+            <Setter Property="Background" Value="{StaticResource LiquidGlassHeaderPillBrush}"/>
             <Setter Property="Foreground" Value="#F8FAFC"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="BorderBrush" Value="#24FFFFFF"/>
+            <Setter Property="BorderBrush" Value="{StaticResource LiquidGlassTopLitBorderBrush}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Template">
@@ -164,22 +201,22 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="10"
+                                CornerRadius="10.5"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="BtnBorder" Property="Background" Value="#2EFFFFFF"/>
-                                <Setter TargetName="BtnBorder" Property="BorderBrush" Value="#48FFFFFF"/>
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#32FFFFFF"/>
+                                <Setter TargetName="BtnBorder" Property="BorderBrush" Value="#58FFFFFF"/>
                                 <Setter TargetName="BtnBorder" Property="RenderTransform">
                                     <Setter.Value>
-                                        <ScaleTransform CenterX="20" CenterY="14" ScaleX="1.025" ScaleY="1.025"/>
+                                        <ScaleTransform CenterX="20" CenterY="14" ScaleX="1.03" ScaleY="1.03"/>
                                     </Setter.Value>
                                 </Setter>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="BtnBorder" Property="Background" Value="#42FFFFFF"/>
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#46FFFFFF"/>
                                 <Setter TargetName="BtnBorder" Property="RenderTransform">
                                     <Setter.Value>
                                         <ScaleTransform CenterX="20" CenterY="14" ScaleX="0.96" ScaleY="0.96"/>
@@ -227,8 +264,8 @@
             <Setter Property="Foreground" Value="#94A3B8"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="9,4.5"/>
-            <Setter Property="Margin" Value="2,0"/>
+            <Setter Property="Padding" Value="8,4.5"/>
+            <Setter Property="Margin" Value="1.5,0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Template">
@@ -238,18 +275,18 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="9.5"
+                                CornerRadius="10"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="DockIconBorder" Property="Background" Value="#28FFFFFF"/>
-                                <Setter TargetName="DockIconBorder" Property="BorderBrush" Value="#3EFFFFFF"/>
+                                <Setter TargetName="DockIconBorder" Property="Background" Value="#30FFFFFF"/>
+                                <Setter TargetName="DockIconBorder" Property="BorderBrush" Value="#4CFFFFFF"/>
                                 <Setter Property="Foreground" Value="#FFFFFF"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="DockIconBorder" Property="Background" Value="#3AFFFFFF"/>
+                                <Setter TargetName="DockIconBorder" Property="Background" Value="#42FFFFFF"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -257,12 +294,12 @@
             </Setter>
         </Style>
 
-        <!-- Modern Circular Media Control Button -->
+        <!-- Modern Circular Media Control Button (Liquid Glass) -->
         <Style x:Key="IslandCircularButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#18FFFFFF"/>
+            <Setter Property="Background" Value="{StaticResource LiquidGlassHeaderPillBrush}"/>
             <Setter Property="Foreground" Value="#F8FAFC"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="BorderBrush" Value="#24FFFFFF"/>
+            <Setter Property="BorderBrush" Value="{StaticResource LiquidGlassTopLitBorderBrush}"/>
             <Setter Property="Width" Value="34"/>
             <Setter Property="Height" Value="34"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -281,11 +318,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="CircleBorder" Property="Background" Value="#30FFFFFF"/>
-                                <Setter TargetName="CircleBorder" Property="BorderBrush" Value="#50FFFFFF"/>
+                                <Setter TargetName="CircleBorder" Property="Background" Value="#34FFFFFF"/>
+                                <Setter TargetName="CircleBorder" Property="BorderBrush" Value="#5CFFFFFF"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="CircleBorder" Property="Background" Value="#45FFFFFF"/>
+                                <Setter TargetName="CircleBorder" Property="Background" Value="#48FFFFFF"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

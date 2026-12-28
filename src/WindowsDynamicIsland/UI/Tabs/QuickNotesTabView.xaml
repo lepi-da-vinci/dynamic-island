@@ -1,0 +1,213 @@
+<UserControl x:Class="WindowsDynamicIsland.UI.Tabs.QuickNotesTabView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:svc="clr-namespace:WindowsDynamicIsland.Services"
+             Height="190">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="158"/>
+            <ColumnDefinition Width="9"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Left Rail: Notes List inside Liquid Glass Card -->
+        <Border Grid.Column="0"
+                Background="{StaticResource LiquidGlassCardBrush}"
+                BorderBrush="{StaticResource LiquidGlassTopLitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="15"
+                Padding="8,7">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="2,0,2,6">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path Data="{StaticResource GeomQuickNote}"
+                              Width="11.5" Height="11.5"
+                              Stretch="Uniform"
+                              Fill="#38BDF8"
+                              Margin="0,0,5,0"
+                              VerticalAlignment="Center"/>
+                        <TextBlock x:Name="NotesHeaderTitle"
+                                   Text="{Binding [Notes_Title], Source={x:Static svc:LocalizationService.Instance}}"
+                                   Foreground="#F8FAFC"
+                                   FontSize="10.5"
+                                   FontWeight="Bold"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <Button x:Name="NewNoteBtn"
+                            HorizontalAlignment="Right"
+                            Style="{StaticResource IslandIconButtonStyle}"
+                            Background="#2438BDF8"
+                            BorderBrush="#4A38BDF8"
+                            Padding="6.5,2.5"
+                            Click="OnNewNoteClick">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Data="{StaticResource GeomPlus}"
+                                  Width="8.5" Height="8.5"
+                                  Stretch="Uniform"
+                                  Fill="#38BDF8"
+                                  Margin="0,0,3,0"
+                                  VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding [Notes_NewBtn], Source={x:Static svc:LocalizationService.Instance}}"
+                                       Foreground="#38BDF8"
+                                       FontSize="9.5"
+                                       FontWeight="Bold"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+
+                <ScrollViewer Grid.Row="1"
+                              Style="{StaticResource AppleScrollViewerStyle}"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="NotesListPanel"/>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+
+        <!-- Right Pane: Active Note Editor inside Liquid Glass Card -->
+        <Border Grid.Column="2"
+                Background="{StaticResource LiquidGlassCardBrush}"
+                BorderBrush="{StaticResource LiquidGlassTopLitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="15"
+                Padding="11,8">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Editor Top Bar: Title Input + Pin / Copy / Export / Delete -->
+                <Grid Grid.Row="0" Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Ellipse x:Name="ActiveNoteAccentDot"
+                             Grid.Column="0"
+                             Width="8" Height="8"
+                             Fill="#38BDF8"
+                             Margin="0,0,7,0"
+                             VerticalAlignment="Center"/>
+
+                    <Grid Grid.Column="1" VerticalAlignment="Center" Margin="0,0,6,0">
+                        <TextBlock x:Name="NoteTitlePlaceholder"
+                                   Text="{Binding [Notes_TitlePlaceholder], Source={x:Static svc:LocalizationService.Instance}}"
+                                   Foreground="#64748B"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   IsHitTestVisible="False"
+                                   VerticalAlignment="Center"/>
+                        <TextBox x:Name="NoteTitleTextBox"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Foreground="#F8FAFC"
+                                 FontSize="12"
+                                 FontWeight="Bold"
+                                 CaretBrush="#38BDF8"
+                                 VerticalAlignment="Center"
+                                 PreviewMouseDown="OnEditorBoxMouseDown"
+                                 TextChanged="OnEditorTextChanged"/>
+                    </Grid>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="PinNoteBtn"
+                                Style="{StaticResource IslandIconButtonStyle}"
+                                Width="22" Height="22" Padding="0" Margin="0,0,3.5,0"
+                                ToolTip="{Binding [Notes_PinTip], Source={x:Static svc:LocalizationService.Instance}}"
+                                Click="OnPinNoteClick">
+                            <Path x:Name="PinNoteIcon"
+                                  Data="{StaticResource GeomPin}"
+                                  Width="10" Height="10"
+                                  Stretch="Uniform"
+                                  Fill="#94A3B8"/>
+                        </Button>
+                        <Button x:Name="CopyNoteBtn"
+                                Style="{StaticResource IslandIconButtonStyle}"
+                                Width="22" Height="22" Padding="0" Margin="0,0,3.5,0"
+                                ToolTip="{Binding [Notes_CopyTip], Source={x:Static svc:LocalizationService.Instance}}"
+                                Click="OnCopyNoteClick">
+                            <Path Data="{StaticResource GeomCopy}"
+                                  Width="10" Height="10"
+                                  Stretch="Uniform"
+                                  Fill="#CBD5E1"/>
+                        </Button>
+                        <Button x:Name="ExportNoteBtn"
+                                Style="{StaticResource IslandIconButtonStyle}"
+                                Width="22" Height="22" Padding="0" Margin="0,0,3.5,0"
+                                ToolTip="{Binding [Notes_ExportTip], Source={x:Static svc:LocalizationService.Instance}}"
+                                Click="OnExportNoteClick">
+                            <Path Data="{StaticResource GeomExportFile}"
+                                  Width="10" Height="10"
+                                  Stretch="Uniform"
+                                  Fill="#CBD5E1"/>
+                        </Button>
+                        <Button x:Name="DeleteNoteBtn"
+                                Style="{StaticResource IslandIconButtonStyle}"
+                                Width="22" Height="22" Padding="0"
+                                ToolTip="{Binding [Notes_DeleteTip], Source={x:Static svc:LocalizationService.Instance}}"
+                                Click="OnDeleteNoteClick">
+                            <Path Data="{StaticResource GeomTrash}"
+                                  Width="10" Height="10"
+                                  Stretch="Uniform"
+                                  Fill="#FB7185"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Body Editor -->
+                <Border Grid.Row="1"
+                        Background="#0AFFFFFF"
+                        BorderBrush="#16FFFFFF"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="8,5">
+                    <Grid>
+                        <TextBlock x:Name="NoteBodyPlaceholder"
+                                   Text="{Binding [Notes_BodyPlaceholder], Source={x:Static svc:LocalizationService.Instance}}"
+                                   Foreground="#64748B"
+                                   FontSize="11"
+                                   TextWrapping="Wrap"
+                                   IsHitTestVisible="False"
+                                   Margin="2,1,0,0"/>
+                        <TextBox x:Name="NoteBodyTextBox"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Foreground="#E2E8F0"
+                                 FontSize="11"
+                                 FontFamily="Segoe UI Variable Text, Segoe UI"
+                                 CaretBrush="#38BDF8"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 HorizontalScrollBarVisibility="Disabled"
+                                 PreviewMouseDown="OnEditorBoxMouseDown"
+                                 TextChanged="OnEditorTextChanged"/>
+                    </Grid>
+                </Border>
+
+                <!-- Footer: Color Swatches + Word/Char Counter -->
+                <Grid Grid.Row="2" Margin="0,6,0,0">
+                    <StackPanel x:Name="ColorSwatchesPanel" Orientation="Horizontal" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="NoteStatsText"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Center"
+                               Text="0 chars"
+                               Foreground="#64748B"
+                               FontSize="9.5"
+                               FontWeight="SemiBold"/>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

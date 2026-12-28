@@ -66,6 +66,13 @@
                 </Path.Effect>
             </Path>
 
+            <!-- Liquid Glass Specular Inner Sheen (Zero-allocation shared geometry overlay) -->
+            <Path x:Name="UnifiedNotchSheenPath"
+                  Fill="{StaticResource LiquidGlassNotchSheenBrush}"
+                  HorizontalAlignment="Left"
+                  VerticalAlignment="Top"
+                  IsHitTestVisible="False"/>
+
             <!-- Subtle contour rim along the sides and bottom of the unified shape -->
             <Path x:Name="UnifiedNotchRimPath"
                   Stroke="#22FFFFFF"
@@ -855,12 +862,12 @@
 
                                 <!-- Battery Status Pill (3-Tier Color + Proportional DPI-Fit Bar) -->
                                 <Border x:Name="HeaderBatteryBadge"
-                                        Background="#12FFFFFF"
-                                        BorderBrush="#1EFFFFFF"
+                                        Background="{StaticResource LiquidGlassHeaderPillBrush}"
+                                        BorderBrush="{StaticResource LiquidGlassTopLitBorderBrush}"
                                         BorderThickness="1"
-                                        CornerRadius="9"
-                                        Padding="7.5,4"
-                                        Margin="0,0,5,0"
+                                        CornerRadius="10"
+                                        Padding="7,4"
+                                        Margin="0,0,4.5,0"
                                         VerticalAlignment="Center"
                                         Cursor="Hand"
                                         MouseLeftButtonUp="OnBatteryCardClick"
@@ -912,10 +919,25 @@
                                     </StackPanel>
                                 </Border>
 
+                                <!-- Keep Awake / Caffeine Quick Toggle -->
+                                <Button x:Name="HeaderKeepAwakeBtn"
+                                        Style="{StaticResource IslandIconButtonStyle}"
+                                        Padding="6.5,4"
+                                        Margin="0,0,4.5,0"
+                                        ToolTip="{Binding [Awake_HeaderTip], Source={x:Static svc:LocalizationService.Instance}}"
+                                        Click="OnHeaderKeepAwakeClick">
+                                    <Path x:Name="HeaderKeepAwakeIcon"
+                                          Data="{StaticResource GeomCoffeeAwake}"
+                                          Width="11.5" Height="11.5"
+                                          Stretch="Uniform"
+                                          Fill="#94A3B8"
+                                          VerticalAlignment="Center"/>
+                                </Button>
+
                                 <!-- Settings Button -->
                                 <Button Style="{StaticResource IslandIconButtonStyle}"
-                                        Padding="7.5,4"
-                                        Margin="0,0,5,0"
+                                        Padding="7,4"
+                                        Margin="0,0,4.5,0"
                                         ToolTip="Buka Pengaturan &amp; Kontrol Sistem (System Settings)"
                                         Click="OnOpenSettingsClick">
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -969,12 +991,12 @@
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
 
-                            <!-- Album Art + Song Metadata + Bespoke Vector Transport Buttons inside Apple Glass Card -->
+                            <!-- Album Art + Song Metadata + Bespoke Vector Transport Buttons inside Apple Liquid Glass Card -->
                             <Border Grid.Row="0"
-                                    Background="#0EFFFFFF"
-                                    BorderBrush="#1CFFFFFF"
+                                    Background="{StaticResource LiquidGlassCardBrush}"
+                                    BorderBrush="{StaticResource LiquidGlassTopLitBorderBrush}"
                                     BorderThickness="1"
-                                    CornerRadius="15"
+                                    CornerRadius="16"
                                     Padding="9,7">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -2913,8 +2935,8 @@
 
                             <!-- Kolom Kiri: Circular Timer Ring Progress -->
                             <Border Grid.Column="0"
-                                    Background="#0EFFFFFF"
-                                    BorderBrush="#1CFFFFFF"
+                                    Background="{StaticResource LiquidGlassCardBrush}"
+                                    BorderBrush="{StaticResource LiquidGlassTopLitBorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="16"
                                     Padding="8"
@@ -2962,13 +2984,13 @@
                                 </Grid>
                             </Border>
 
-                            <!-- Kolom Kanan: Digital Clock, State & Controls inside Matching Glass Card -->
+                            <!-- Kolom Kanan: Digital Clock, State & Controls inside Matching Liquid Glass Card -->
                             <Border Grid.Column="1"
-                                    Background="#0EFFFFFF"
-                                    BorderBrush="#1CFFFFFF"
+                                    Background="{StaticResource LiquidGlassCardBrush}"
+                                    BorderBrush="{StaticResource LiquidGlassTopLitBorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="16"
-                                    Padding="14,10">
+                                    Padding="13,8">
                                 <StackPanel VerticalAlignment="Center">
                                     <Grid Margin="0,0,0,6">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -3160,19 +3182,91 @@
                                                 FontWeight="SemiBold"
                                                 Click="OnPomodoroAdd5MinClick"/>
                                     </WrapPanel>
+
+                                    <!-- Procedural Focus Ambient Soundscapes Bar (100% Native Zero-Dependency Audio) -->
+                                    <Border Background="#0CFFFFFF"
+                                            BorderBrush="#1AFFFFFF"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Padding="7,4"
+                                            Margin="0,2,0,0">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,7,0">
+                                                <Path x:Name="FocusSoundWaveIcon"
+                                                      Data="{StaticResource GeomSoundWave}"
+                                                      Width="11" Height="11"
+                                                      Stretch="Uniform"
+                                                      Fill="#64748B"
+                                                      Margin="0,0,4,0"
+                                                      VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding [FocusSound_Label], Source={x:Static svc:LocalizationService.Instance}}"
+                                                           Foreground="#94A3B8"
+                                                           FontSize="8.5"
+                                                           FontWeight="Bold"
+                                                           VerticalAlignment="Center"/>
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button x:Name="SoundRainBtn"
+                                                        Style="{StaticResource IslandIconButtonStyle}"
+                                                        Padding="7,2.5" Margin="0,0,4,0"
+                                                        Click="OnFocusSoundRainClick">
+                                                    <TextBlock x:Name="SoundRainText"
+                                                               Text="{Binding [FocusSound_Rain], Source={x:Static svc:LocalizationService.Instance}}"
+                                                               Foreground="#CBD5E1" FontSize="9.5" FontWeight="SemiBold"/>
+                                                </Button>
+                                                <Button x:Name="SoundBrownBtn"
+                                                        Style="{StaticResource IslandIconButtonStyle}"
+                                                        Padding="7,2.5" Margin="0,0,4,0"
+                                                        Click="OnFocusSoundBrownClick">
+                                                    <TextBlock x:Name="SoundBrownText"
+                                                               Text="{Binding [FocusSound_Brown], Source={x:Static svc:LocalizationService.Instance}}"
+                                                               Foreground="#CBD5E1" FontSize="9.5" FontWeight="SemiBold"/>
+                                                </Button>
+                                                <Button x:Name="SoundBreezeBtn"
+                                                        Style="{StaticResource IslandIconButtonStyle}"
+                                                        Padding="7,2.5"
+                                                        Click="OnFocusSoundBreezeClick">
+                                                    <TextBlock x:Name="SoundBreezeText"
+                                                               Text="{Binding [FocusSound_Breeze], Source={x:Static svc:LocalizationService.Instance}}"
+                                                               Foreground="#CBD5E1" FontSize="9.5" FontWeight="SemiBold"/>
+                                                </Button>
+                                            </StackPanel>
+
+                                            <Button x:Name="SoundVolBtn"
+                                                    Grid.Column="2"
+                                                    Style="{StaticResource IslandIconButtonStyle}"
+                                                    Padding="6,2.5"
+                                                    Margin="4,0,0,0"
+                                                    ToolTip="Volume Suara Fokus (Klik untuk ubah 30% / 60% / 90%)"
+                                                    Click="OnFocusSoundVolumeClick">
+                                                <TextBlock x:Name="SoundVolText"
+                                                           Text="35%"
+                                                           Foreground="#94A3B8"
+                                                           FontSize="9"
+                                                           FontWeight="Bold"/>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
                                 </StackPanel>
                             </Border>
                         </Grid>
 
-                        <!-- TAB 4: SYSTEM CONTROL CENTER (macOS Sequoia Control Center Bento Grid) -->
-                        <!-- TAB 3, 4, 5, 9: LAZY-LOADED MODULAR TAB HOSTS (Instantiated on first visit for fast startup & lower RAM) -->
+                        <!-- TAB 3, 4, 5, 9, 10: LAZY-LOADED MODULAR TAB HOSTS (Instantiated on first visit for fast startup & lower RAM) -->
+                        <ContentControl x:Name="QuickNotesTabHost" Grid.Row="1" Visibility="Collapsed" Height="190"/>
                         <ContentControl x:Name="CalendarScheduleTabHost" Grid.Row="1" Visibility="Collapsed" Height="190"/>
                         <ContentControl x:Name="WeatherTabHost" Grid.Row="1" Visibility="Collapsed" Height="190"/>
                         <ContentControl x:Name="NotificationHistoryTabHost" Grid.Row="1" Visibility="Collapsed" Height="190"/>
                         <ContentControl x:Name="WifiTabHost" Grid.Row="1" Visibility="Collapsed" Height="190"/>
                         </Grid>
 
-                        <!-- BOTTOM MORPHING TAB DOCK (Pagination Dots by default -> Morphs into Tab Vector Logos on Hover) -->
+                        <!-- BOTTOM MORPHING TAB DOCK (Pagination Dots by default -> Morphs into Liquid Glass Tab Dock on Hover) -->
                         <Grid x:Name="BottomDockHostGrid"
                               Grid.Row="2"
                               Height="26"
@@ -3193,6 +3287,7 @@
                                 <Border x:Name="PageDot0" Width="16" Height="3.5" CornerRadius="2" Background="#38BDF8" Margin="3,0" Cursor="Hand" ToolTip="Musik" MouseLeftButtonUp="OnDot0Click"/>
                                 <Border x:Name="PageDot1" Width="4" Height="3.5" CornerRadius="2" Background="#30FFFFFF" Margin="3,0" Cursor="Hand" ToolTip="Tugas" MouseLeftButtonUp="OnDot1Click"/>
                                 <Border x:Name="PageDot2" Width="4" Height="3.5" CornerRadius="2" Background="#30FFFFFF" Margin="3,0" Cursor="Hand" ToolTip="Fokus" MouseLeftButtonUp="OnDot2Click"/>
+                                <Border x:Name="PageDotNotes" Width="4" Height="3.5" CornerRadius="2" Background="#30FFFFFF" Margin="3,0" Cursor="Hand" ToolTip="Catatan Cepat" MouseLeftButtonUp="OnDotNotesClick"/>
                                 <Border x:Name="PageDotCal" Width="4" Height="3.5" CornerRadius="2" Background="#30FFFFFF" Margin="3,0" Cursor="Hand" ToolTip="Kalender &amp; Jadwal" MouseLeftButtonUp="OnDotCalClick"/>
                                 <Border x:Name="PageDotWeather" Width="4" Height="3.5" CornerRadius="2" Background="#30FFFFFF" Margin="3,0" Cursor="Hand" ToolTip="Cuaca" MouseLeftButtonUp="OnDotWeatherClick"/>
                                 <Border x:Name="PageDotNotif" Width="4" Height="3.5" CornerRadius="2" Background="#30FFFFFF" Margin="3,0" Cursor="Hand" ToolTip="Riwayat Notifikasi" MouseLeftButtonUp="OnDotNotifClick"/>
@@ -3202,12 +3297,12 @@
                                 <Border x:Name="PageDotWifi" Width="4" Height="3.5" CornerRadius="2" Background="#30FFFFFF" Margin="3,0" Cursor="Hand" ToolTip="Wi-Fi &amp; Jaringan" MouseLeftButtonUp="OnDotWifiClick"/>
                             </StackPanel>
 
-                            <!-- Layer 2: Morphed Tab Logo Dock Pill (Revealed smoothly when cursor approaches dots) -->
+                            <!-- Layer 2: Morphed Liquid Glass Tab Logo Dock Pill (Revealed smoothly when cursor approaches dots) -->
                             <Border x:Name="BottomTabDockBorder"
-                                    Background="#18FFFFFF"
-                                    BorderBrush="#2CFFFFFF"
+                                    Background="{StaticResource LiquidGlassDockBrush}"
+                                    BorderBrush="{StaticResource LiquidGlassTopLitBorderBrush}"
                                     BorderThickness="1"
-                                    CornerRadius="12"
+                                    CornerRadius="13.5"
                                     Padding="5,1.5"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
@@ -3259,9 +3354,20 @@
 
                                     <Button x:Name="TabPomodoroBtn"
                                             Style="{StaticResource BottomDockIconButtonStyle}"
-                                            ToolTip="Timer Fokus &amp; Hidrasi"
+                                            ToolTip="Timer Fokus &amp; Suara Ambient"
                                             Click="OnTabPomodoroClick">
                                         <Path Data="{StaticResource GeomFocusTimer}"
+                                              Width="12.5" Height="12.5"
+                                              Stretch="Uniform"
+                                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              VerticalAlignment="Center"/>
+                                    </Button>
+
+                                    <Button x:Name="TabNotesBtn"
+                                            Style="{StaticResource BottomDockIconButtonStyle}"
+                                            ToolTip="Catatan Cepat (Quick Notes)"
+                                            Click="OnTabNotesClick">
+                                        <Path Data="{StaticResource GeomQuickNote}"
                                               Width="12.5" Height="12.5"
                                               Stretch="Uniform"
                                               Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
@@ -3462,10 +3568,10 @@
                         <Border x:Name="SpotlightResultsBorder"
                                 Grid.Row="1"
                                 Margin="0,8,0,0"
-                                Background="#0EFFFFFF"
-                                BorderBrush="#1CFFFFFF"
+                                Background="{StaticResource LiquidGlassCardBrush}"
+                                BorderBrush="{StaticResource LiquidGlassTopLitBorderBrush}"
                                 BorderThickness="1"
-                                CornerRadius="14"
+                                CornerRadius="15"
                                 Padding="6,6"
                                 MaxHeight="220"
                                 Visibility="Collapsed"

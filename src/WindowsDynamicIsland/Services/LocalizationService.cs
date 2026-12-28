@@ -738,6 +738,10 @@ public sealed class LocalizationService : INotifyPropertyChanged
         _enStrings["Settings_TabWifi"] = "Wi-Fi & Networks";
         _idStrings["Settings_TabWifiSub"] = "Menu kontrol Wi-Fi, pindai SSID sekitar, dan koneksi cepat";
         _enStrings["Settings_TabWifiSub"] = "System-style Wi-Fi menu, network scan, and quick connect";
+        _idStrings["Settings_TabNotes"] = "Catatan Cepat (Quick Notes)";
+        _enStrings["Settings_TabNotes"] = "Quick Notes Scratchpad";
+        _idStrings["Settings_TabNotesSub"] = "Catatan instan multi-note berwarna dengan pin, salin, dan ekspor";
+        _enStrings["Settings_TabNotesSub"] = "Color-coded multi-note scratchpad with pin, copy, and export";
         _idStrings["Header_ClockTooltip"] = "Klik: Buka Tab Kalender & Jadwal";
         _enStrings["Header_ClockTooltip"] = "Click: Open Calendar & Schedule Tab";
         _idStrings["Wifi_TabTitle"] = "Wi-Fi & Jaringan";
@@ -806,5 +810,73 @@ public sealed class LocalizationService : INotifyPropertyChanged
         _enStrings["KbdBacklight_Medium"] = "Medium (2/3)";
         _idStrings["KbdBacklight_High"] = "Terang (3/3)";
         _enStrings["KbdBacklight_High"] = "High (3/3)";
+
+        // v3.0.0 Liquid Glass, Display Guard, Quick Notes, Keep Awake & Focus Ambient Soundscapes
+        _idStrings["Tab_Notes"] = "Catatan";
+        _enStrings["Tab_Notes"] = "Notes";
+        _idStrings["Notes_Title"] = "Catatan Cepat";
+        _enStrings["Notes_Title"] = "Quick Notes";
+        _idStrings["Notes_NewBtn"] = "Baru";
+        _enStrings["Notes_NewBtn"] = "New";
+        _idStrings["Notes_TitlePlaceholder"] = "Judul catatan...";
+        _enStrings["Notes_TitlePlaceholder"] = "Note title...";
+        _idStrings["Notes_BodyPlaceholder"] = "Tulis ide, link, atau catatan cepat di sini...";
+        _enStrings["Notes_BodyPlaceholder"] = "Write ideas, links, or quick scratchpad notes...";
+        _idStrings["Notes_CopiedToast"] = "Catatan disalin ke clipboard";
+        _enStrings["Notes_CopiedToast"] = "Note copied to clipboard";
+        _idStrings["Notes_ExportedToast"] = "Catatan diekspor ke Desktop";
+        _enStrings["Notes_ExportedToast"] = "Note exported to Desktop";
+        _idStrings["Notes_SavedToast"] = "Catatan Cepat Disimpan";
+        _enStrings["Notes_SavedToast"] = "Quick Note Saved";
+        _idStrings["Notes_PinTip"] = "Sematkan catatan di atas";
+        _enStrings["Notes_PinTip"] = "Pin note to top";
+        _idStrings["Notes_CopyTip"] = "Salin isi catatan";
+        _enStrings["Notes_CopyTip"] = "Copy note content";
+        _idStrings["Notes_ExportTip"] = "Ekspor catatan ke file .txt di Desktop";
+        _enStrings["Notes_ExportTip"] = "Export note to .txt on Desktop";
+        _idStrings["Notes_DeleteTip"] = "Hapus catatan";
+        _enStrings["Notes_DeleteTip"] = "Delete note";
+
+        _idStrings["Awake_OnTitle"] = "Mode Tetap Nyala: AKTIF";
+        _enStrings["Awake_OnTitle"] = "Keep Awake: ON";
+        _idStrings["Awake_OnSub"] = "Layar dan sistem tidak akan tidur otomatis";
+        _enStrings["Awake_OnSub"] = "Display dimming and system sleep prevented";
+        _idStrings["Awake_OffTitle"] = "Mode Tetap Nyala: NONAKTIF";
+        _enStrings["Awake_OffTitle"] = "Keep Awake: OFF";
+        _idStrings["Awake_OffSub"] = "Kebijakan tidur normal Windows dipulihkan";
+        _enStrings["Awake_OffSub"] = "Normal Windows sleep policy restored";
+        _idStrings["Awake_HeaderTip"] = "Keep Awake / Caffeine Mode (Cegah layar tidur otomatis)";
+        _enStrings["Awake_HeaderTip"] = "Keep Awake / Caffeine Mode (Prevent display sleep)";
+
+        _idStrings["FocusSound_Rain"] = "Hujan";
+        _enStrings["FocusSound_Rain"] = "Rain";
+        _idStrings["FocusSound_Brown"] = "Brown";
+        _enStrings["FocusSound_Brown"] = "Brown";
+        _idStrings["FocusSound_Breeze"] = "Angin";
+        _enStrings["FocusSound_Breeze"] = "Breeze";
+        _idStrings["FocusSound_Label"] = "SUARA FOKUS";
+        _enStrings["FocusSound_Label"] = "AMBIENT";
+
+        _idStrings["Display_ResyncToastTitle"] = "Layar & Posisi Disinkronkan";
+        _enStrings["Display_ResyncToastTitle"] = "Display & Position Synced";
+        _idStrings["Display_ResyncToastSub"] = "DPI, Z-order topmost, dan klik-tembus dipulihkan";
+        _enStrings["Display_ResyncToastSub"] = "DPI, topmost Z-order, and click-through restored";
+        _idStrings["Display_GuardTitle"] = "Pelindung Resolusi Game & DPI";
+        _enStrings["Display_GuardTitle"] = "Gaming Resolution & DPI Guard";
+        _idStrings["Display_GuardSub"] = "Otomatis memulihkan hit-test, ukuran kanonik, dan lapisan topmost setelah game mengubah resolusi (1080p / 900p / 768p / 720p).";
+        _enStrings["Display_GuardSub"] = "Automatically restores hit-testing, canonical bounds, and topmost layer after games switch resolution (1080p / 900p / 768p / 720p).";
+        _idStrings["Display_ResyncBtn"] = "Sinkronkan Layar";
+        _enStrings["Display_ResyncBtn"] = "Re-sync Display";
+
+        _idStrings["Spotlight_TranslateTitle"] = "Terjemahkan: {0}";
+        _enStrings["Spotlight_TranslateTitle"] = "Translate: {0}";
+        _idStrings["Spotlight_TranslateSub"] = "Enter untuk menerjemahkan otomatis ({0}) & salin ke clipboard";
+        _enStrings["Spotlight_TranslateSub"] = "Press Enter to auto-translate ({0}) & copy to clipboard";
+        _idStrings["Spotlight_Translating"] = "Menerjemahkan...";
+        _enStrings["Spotlight_Translating"] = "Translating...";
+        _idStrings["Spotlight_TranslatedTitle"] = "Hasil Terjemahan (Disalin)";
+        _enStrings["Spotlight_TranslatedTitle"] = "Translation Copied";
+        _idStrings["Spotlight_NoteActionSub"] = "Enter untuk simpan langsung ke tab Catatan Cepat";
+        _enStrings["Spotlight_NoteActionSub"] = "Press Enter to save directly to Quick Notes tab";
     }
 }

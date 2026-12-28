@@ -211,7 +211,12 @@ public sealed class SpotlightSearchService
         Action<int>? startCustomTimer = null,
         Action<string, string>? addSchedule = null,
         Action<int>? setVolume = null,
-        Action<int>? setBrightness = null)
+        Action<int>? setBrightness = null,
+        Action<string>? addNote = null,
+        Action<TimeSpan?>? toggleKeepAwake = null,
+        Action<FocusSoundscape>? setFocusSound = null,
+        Action? resyncDisplay = null,
+        Action<string, string, string>? translateText = null)
     {
         string q = (rawQuery ?? string.Empty).Trim();
         var results = new List<SpotlightItem>();
@@ -219,13 +224,13 @@ public sealed class SpotlightSearchService
         if (string.IsNullOrWhiteSpace(q))
         {
             // Empty query: Show smart quick commands & top apps
-            results.AddRange(GetDefaultQuickCommands(toggleMuteAudio, toggleMuteMic, toggleBluetooth, openSettings, tuckIsland, startPomodoroFocus, sleepSystem, hibernateSystem, openClipboardHistory, launchOcrSnip, launchColorPicker, launchRegionSnip));
+            results.AddRange(GetDefaultQuickCommands(toggleMuteAudio, toggleMuteMic, toggleBluetooth, openSettings, tuckIsland, startPomodoroFocus, sleepSystem, hibernateSystem, openClipboardHistory, launchOcrSnip, launchColorPicker, launchRegionSnip, toggleKeepAwake, resyncDisplay));
             results.AddRange(_cachedAppItems.Take(4));
             return results.Take(5).ToList();
         }
 
-        // 0. Quick Action Commands (todo, timer, jadwal/schedule, vol, brt/kecerahan)
-        if (TryBuildQuickActionResult(q, addTodo, startCustomTimer, addSchedule, setVolume, setBrightness, out var quickActionItem))
+        // 0. Quick Action Commands (todo, timer, jadwal/schedule, vol, brt, note, tr/translate, awake, rain/noise, resync)
+        if (TryBuildQuickActionResult(q, addTodo, startCustomTimer, addSchedule, setVolume, setBrightness, addNote, toggleKeepAwake, setFocusSound, resyncDisplay, translateText, out var quickActionItem))
         {
             results.Add(quickActionItem);
         }
@@ -275,7 +280,7 @@ public sealed class SpotlightSearchService
         }
 
         // 3. System Commands Match
-        var commands = GetDefaultQuickCommands(toggleMuteAudio, toggleMuteMic, toggleBluetooth, openSettings, tuckIsland, startPomodoroFocus, sleepSystem, hibernateSystem, openClipboardHistory, launchOcrSnip, launchColorPicker, launchRegionSnip);
+        var commands = GetDefaultQuickCommands(toggleMuteAudio, toggleMuteMic, toggleBluetooth, openSettings, tuckIsland, startPomodoroFocus, sleepSystem, hibernateSystem, openClipboardHistory, launchOcrSnip, launchColorPicker, launchRegionSnip, toggleKeepAwake, resyncDisplay);
         foreach (var cmd in commands)
         {
             if (cmd.Title.Contains(q, StringComparison.OrdinalIgnoreCase) ||
@@ -440,7 +445,9 @@ public sealed class SpotlightSearchService
         Action? openClipboardHistory = null,
         Action? launchOcrSnip = null,
         Action? launchColorPicker = null,
-        Action? launchRegionSnip = null)
+        Action? launchRegionSnip = null,
+        Action<TimeSpan?>? toggleKeepAwake = null,
+        Action? resyncDisplay = null)
     {
         bool en = LocalizationService.Instance.IsEnglish;
         var list = new List<SpotlightItem>
@@ -564,6 +571,32 @@ public sealed class SpotlightSearchService
             });
         }
 
+        if (toggleKeepAwake != null)
+        {
+            list.Add(new SpotlightItem
+            {
+                Title = en ? "Keep Awake (Caffeine Mode)" : "Mode Tetap Nyala (Caffeine)",
+                Subtitle = LocalizationService.Instance.Get("Awake_HeaderTip"),
+                Kind = SpotlightResultKind.SystemCommand,
+                VectorIconKey = "GeomCoffeeAwake",
+                ActionData = "awake caffeine tetap nyala layar sleep prevent",
+                ExecuteAction = () => toggleKeepAwake(null)
+            });
+        }
+
+        if (resyncDisplay != null)
+        {
+            list.Add(new SpotlightItem
+            {
+                Title = LocalizationService.Instance.Get("Display_ResyncBtn", "Re-sync Display"),
+                Subtitle = LocalizationService.Instance.Get("Display_ResyncToastSub"),
+                Kind = SpotlightResultKind.SystemCommand,
+                VectorIconKey = "GeomDisplayMonitor",
+                ActionData = "resync display layar resolusi game fix dpi",
+                ExecuteAction = resyncDisplay
+            });
+        }
+
         if (sleepSystem != null)
         {
             list.Add(new SpotlightItem
@@ -674,10 +707,167 @@ public sealed class SpotlightSearchService
         Action<string, string>? addSchedule,
         Action<int>? setVolume,
         Action<int>? setBrightness,
+        Action<string>? addNote,
+        Action<TimeSpan?>? toggleKeepAwake,
+        Action<FocusSoundscape>? setFocusSound,
+        Action? resyncDisplay,
+        Action<string, string, string>? translateText,
         out SpotlightItem item)
     {
         item = null!;
         bool en = LocalizationService.Instance.IsEnglish;
+
+        if (translateText != null)
+        {
+            var trMatch = Regex.Match(query, @"^(?:tr|translate|terjemah|terjemahkan)\s+(?:(en|id|ja|jp|ko|kr|zh|es|fr|de)\s+)?(.+)$", RegexOptions.IgnoreCase);
+            if (trMatch.Success)
+            {
+                string rawTarget = trMatch.Groups[1].Success ? trMatch.Groups[1].Value.ToLowerInvariant() : string.Empty;
+                string text = trMatch.Groups[2].Value.Trim();
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    string targetLang = rawTarget switch
+                    {
+                        "jp" => "ja",
+                        "kr" => "ko",
+                        "" => en ? "id" : "en",
+                        _ => rawTarget
+                    };
+                    string sourceLang = targetLang == "id" ? "en" : (targetLang == "en" ? "id" : "en");
+                    string pairLabel = $"{sourceLang.ToUpperInvariant()} -> {targetLang.ToUpperInvariant()}";
+
+                    item = new SpotlightItem
+                    {
+                        Title = LocalizationService.Instance.Format("Spotlight_TranslateTitle", text.Length > 36 ? text[..36] + "..." : text),
+                        Subtitle = LocalizationService.Instance.Format("Spotlight_TranslateSub", pairLabel),
+                        Kind = SpotlightResultKind.SystemCommand,
+                        VectorIconKey = "GeomTranslate",
+                        ActionData = text,
+                        ExecuteAction = () => translateText(sourceLang, targetLang, text)
+                    };
+                    return true;
+                }
+            }
+        }
+
+        if (addNote != null &&
+            (query.StartsWith("note ", StringComparison.OrdinalIgnoreCase) ||
+             query.StartsWith("catatan ", StringComparison.OrdinalIgnoreCase)))
+        {
+            string noteText = query[(query.IndexOf(' ') + 1)..].Trim();
+            if (!string.IsNullOrWhiteSpace(noteText))
+            {
+                item = new SpotlightItem
+                {
+                    Title = en ? $"Save Quick Note: \"{noteText}\"" : $"Simpan Catatan: \"{noteText}\"",
+                    Subtitle = LocalizationService.Instance.Get("Spotlight_NoteActionSub"),
+                    Kind = SpotlightResultKind.SystemCommand,
+                    VectorIconKey = "GeomQuickNote",
+                    ActionData = noteText,
+                    ExecuteAction = () => addNote(noteText)
+                };
+                return true;
+            }
+        }
+
+        if (toggleKeepAwake != null)
+        {
+            var awakeMatch = Regex.Match(query, @"^(?:awake|keep\s*awake|caffeine|tetap\s*nyala)(?:\s+(\d{1,3})\s*(m|min|menit|h|hr|jam)?)?$", RegexOptions.IgnoreCase);
+            if (awakeMatch.Success)
+            {
+                TimeSpan? dur = null;
+                string labelSuffix = string.Empty;
+                if (awakeMatch.Groups[1].Success && int.TryParse(awakeMatch.Groups[1].Value, out int amt) && amt > 0)
+                {
+                    string unit = awakeMatch.Groups[2].Value.ToLowerInvariant();
+                    bool isHours = unit.StartsWith('h') || unit.StartsWith('j');
+                    dur = isHours ? TimeSpan.FromHours(Math.Min(12, amt)) : TimeSpan.FromMinutes(Math.Min(480, amt));
+                    labelSuffix = isHours ? $" ({amt}h)" : $" ({amt}m)";
+                }
+
+                item = new SpotlightItem
+                {
+                    Title = (en ? "Keep Awake (Caffeine Mode)" : "Mode Tetap Nyala (Caffeine)") + labelSuffix,
+                    Subtitle = LocalizationService.Instance.Get("Awake_HeaderTip"),
+                    Kind = SpotlightResultKind.SystemCommand,
+                    VectorIconKey = "GeomCoffeeAwake",
+                    ActionData = "awake",
+                    ExecuteAction = () => toggleKeepAwake(dur)
+                };
+                return true;
+            }
+        }
+
+        if (setFocusSound != null)
+        {
+            if (Regex.IsMatch(query, @"^(?:rain|hujan|soft\s*rain)$", RegexOptions.IgnoreCase))
+            {
+                item = new SpotlightItem
+                {
+                    Title = en ? "Ambient Focus: Soft Rain" : "Suara Fokus: Hujan Lembut",
+                    Subtitle = en ? "Toggle procedural Soft Rain soundscape" : "Aktifkan / matikan suara hujan lembut",
+                    Kind = SpotlightResultKind.SystemCommand,
+                    VectorIconKey = "GeomSoundWave",
+                    ActionData = "rain",
+                    ExecuteAction = () => setFocusSound(FocusSoundscape.Rain)
+                };
+                return true;
+            }
+            if (Regex.IsMatch(query, @"^(?:brown|brown\s*noise|noise)$", RegexOptions.IgnoreCase))
+            {
+                item = new SpotlightItem
+                {
+                    Title = en ? "Ambient Focus: Brown Noise" : "Suara Fokus: Brown Noise",
+                    Subtitle = en ? "Toggle deep warm Brown Noise for deep focus" : "Aktifkan / matikan Brown Noise untuk fokus mendalam",
+                    Kind = SpotlightResultKind.SystemCommand,
+                    VectorIconKey = "GeomSoundWave",
+                    ActionData = "brown",
+                    ExecuteAction = () => setFocusSound(FocusSoundscape.BrownNoise)
+                };
+                return true;
+            }
+            if (Regex.IsMatch(query, @"^(?:breeze|wind|angin|warm\s*breeze)$", RegexOptions.IgnoreCase))
+            {
+                item = new SpotlightItem
+                {
+                    Title = en ? "Ambient Focus: Warm Breeze" : "Suara Fokus: Angin Malam",
+                    Subtitle = en ? "Toggle gentle Warm Breeze ambient sound" : "Aktifkan / matikan suara angin malam lembut",
+                    Kind = SpotlightResultKind.SystemCommand,
+                    VectorIconKey = "GeomSoundWave",
+                    ActionData = "breeze",
+                    ExecuteAction = () => setFocusSound(FocusSoundscape.WarmBreeze)
+                };
+                return true;
+            }
+            if (Regex.IsMatch(query, @"^(?:sound\s*off|stop\s*sound|ambient\s*off|matikan\s*suara\s*fokus)$", RegexOptions.IgnoreCase))
+            {
+                item = new SpotlightItem
+                {
+                    Title = en ? "Stop Focus Ambient Sound" : "Matikan Suara Fokus",
+                    Subtitle = en ? "Stop procedural focus soundscape" : "Hentikan generator suara fokus",
+                    Kind = SpotlightResultKind.SystemCommand,
+                    VectorIconKey = "GeomSoundWave",
+                    ActionData = "soundoff",
+                    ExecuteAction = () => setFocusSound(FocusSoundscape.None)
+                };
+                return true;
+            }
+        }
+
+        if (resyncDisplay != null &&
+            Regex.IsMatch(query, @"^(?:resync|fix\s*display|reset\s*display|sinkron\s*layar)$", RegexOptions.IgnoreCase))
+        {
+            item = new SpotlightItem
+            {
+                Title = LocalizationService.Instance.Get("Display_ResyncBtn", "Re-sync Display"),
+                Subtitle = LocalizationService.Instance.Get("Display_ResyncToastSub"),
+                Kind = SpotlightResultKind.SystemCommand,
+                VectorIconKey = "GeomDisplayMonitor",
+                ActionData = "resync",
+                ExecuteAction = resyncDisplay
+            };
+            return true;
+        }
 
         if (setVolume != null)
         {
@@ -954,6 +1144,38 @@ public sealed class SpotlightSearchService
                 Volatile.Write(ref _fetchingRatesFlag, 0);
             }
         });
+    }
+
+    /// <summary>
+    /// Zero-key free translation via MyMemory public translation API.
+    /// </summary>
+    public static async Task<string?> TranslateAsync(string sourceLang, string targetLang, string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        try
+        {
+            string langPair = $"{sourceLang}|{targetLang}";
+            string url = $"https://api.mymemory.translated.net/get?q={Uri.EscapeDataString(text)}&langpair={Uri.EscapeDataString(langPair)}";
+            using var res = await CurrencyHttp.GetAsync(url).ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode) return null;
+
+            string json = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("responseData", out var data) &&
+                data.TryGetProperty("translatedText", out var translatedProp))
+            {
+                string? translated = translatedProp.GetString()?.Trim();
+                if (!string.IsNullOrWhiteSpace(translated))
+                {
+                    return System.Net.WebUtility.HtmlDecode(translated);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.LogWarning("SpotlightTranslate", $"Translation request failed: {ex.Message}");
+        }
+        return null;
     }
 }
 

@@ -29,6 +29,7 @@ public sealed class AppSettingsData
     public bool ShowTabPerformance { get; set; } = true;
     public bool ShowTabShelf { get; set; } = true;
     public bool ShowTabWifi { get; set; } = true;
+    public bool ShowTabNotes { get; set; } = true;
     public List<string> DashboardTabOrder { get; set; } = [];
 
     // Weather Preferences
@@ -46,10 +47,10 @@ public sealed class AppSettingsData
 
     // Appearance & Design Themes
     public string IslandPlacementStyle { get; set; } = "Notch"; // Notch (Top-Attached), PunchHole (Floating Capsule)
-    public string IslandSurfaceTheme { get; set; } = "OledBlack"; // OledBlack, MidnightCarbon, FrostedGraphite, CyberMatrix, RoyalAmethyst, CrimsonObsidian, Monochrome
+    public string IslandSurfaceTheme { get; set; } = "LiquidGlass"; // LiquidGlass, OledBlack, MidnightCarbon, FrostedGraphite, CyberMatrix, RoyalAmethyst, CrimsonObsidian, AuroraOcean, Monochrome
     public string AccentTheme { get; set; } = "Auto"; // Auto, Cyan, Green, Purple, Orange, Rose, Gold, White, Monochrome
     public string NotchCornerStyle { get; set; } = "Squircle"; // Squircle, UltraPill, Sharp
-    public string RimGlowStyle { get; set; } = "Subtle"; // Subtle, AccentNeon, Hidden
+    public string RimGlowStyle { get; set; } = "PrismGlass"; // PrismGlass, Subtle, AccentNeon, Hidden
     public double NotchBackgroundOpacity { get; set; } = 1.0; // 1.0, 0.94, 0.86
     public double GlowIntensity { get; set; } = 1.0; // 0.0, 0.5, 1.0, 1.4
     public bool ShowContourRim { get; set; } = true;
@@ -249,6 +250,7 @@ public sealed class AppSettingsService
         "MediaLyrics",
         "TodoAndWater",
         "Pomodoro",
+        "QuickNotes",
         "CalendarSchedule",
         "Weather",
         "NotificationHistory",
@@ -264,6 +266,7 @@ public sealed class AppSettingsService
         if (_data.ShowTabMedia) count++;
         if (_data.ShowTabTodo) count++;
         if (_data.ShowTabPomodoro) count++;
+        if (_data.ShowTabNotes) count++;
         if (_data.ShowTabCalendar) count++;
         if (_data.ShowTabWeather) count++;
         if (_data.ShowTabNotifications) count++;
@@ -374,6 +377,12 @@ public sealed class AppSettingsService
     {
         get => _data.ShowTabWifi;
         set => SetTabFlag(v => _data.ShowTabWifi = v, _data.ShowTabWifi, value);
+    }
+
+    public bool ShowTabNotes
+    {
+        get => _data.ShowTabNotes;
+        set => SetTabFlag(v => _data.ShowTabNotes = v, _data.ShowTabNotes, value);
     }
 
     private void SetTabFlag(Action<bool> setter, bool current, bool next)

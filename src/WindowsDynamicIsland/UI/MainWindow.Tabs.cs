@@ -79,6 +79,7 @@ public partial class MainWindow
         double visibleOpacity = state == IslandVisualState.Hidden ? 0.0 : 1.0;
         IslandBorder.Opacity = visibleOpacity;
         UnifiedNotchPath.Opacity = visibleOpacity;
+        UnifiedNotchSheenPath.Opacity = visibleOpacity;
         UnifiedNotchRimPath.Opacity = visibleOpacity;
 
         // Completely remove drop-shadow and glow bleed when tucked or hidden so pixels below Y=5px have Alpha=0
@@ -112,6 +113,7 @@ public partial class MainWindow
         ShortcutsTabGrid.Visibility = tab == IslandDashboardTab.AppShortcuts ? Visibility.Visible : Visibility.Collapsed;
         PerformanceTabGrid.Visibility = tab == IslandDashboardTab.PerformanceMonitor ? Visibility.Visible : Visibility.Collapsed;
         ShelfTabGrid.Visibility = tab == IslandDashboardTab.FileShelf ? Visibility.Visible : Visibility.Collapsed;
+        QuickNotesTabHost.Visibility = tab == IslandDashboardTab.QuickNotes ? Visibility.Visible : Visibility.Collapsed;
         CalendarScheduleTabHost.Visibility = tab == IslandDashboardTab.CalendarSchedule ? Visibility.Visible : Visibility.Collapsed;
         WeatherTabHost.Visibility = tab == IslandDashboardTab.Weather ? Visibility.Visible : Visibility.Collapsed;
         NotificationHistoryTabHost.Visibility = tab == IslandDashboardTab.NotificationHistory ? Visibility.Visible : Visibility.Collapsed;
@@ -141,6 +143,10 @@ public partial class MainWindow
             else if (tab == IslandDashboardTab.PerformanceMonitor)
             {
                 UpdatePerformanceUi();
+            }
+            else if (tab == IslandDashboardTab.QuickNotes)
+            {
+                EnsureNotesTabLoaded().Refresh();
             }
             else if (tab == IslandDashboardTab.CalendarSchedule)
             {
@@ -264,6 +270,7 @@ public partial class MainWindow
         SetTabVisual(TabMediaBtn, _stateMachine.ActiveTab == IslandDashboardTab.MediaLyrics);
         SetTabVisual(TabTodoBtn, _stateMachine.ActiveTab == IslandDashboardTab.TodoAndWater);
         SetTabVisual(TabPomodoroBtn, _stateMachine.ActiveTab == IslandDashboardTab.Pomodoro);
+        SetTabVisual(TabNotesBtn, _stateMachine.ActiveTab == IslandDashboardTab.QuickNotes);
         SetTabVisual(TabShortcutsBtn, _stateMachine.ActiveTab == IslandDashboardTab.AppShortcuts);
         SetTabVisual(TabPerformanceBtn, _stateMachine.ActiveTab == IslandDashboardTab.PerformanceMonitor);
         SetTabVisual(TabShelfBtn, _stateMachine.ActiveTab == IslandDashboardTab.FileShelf);
@@ -709,6 +716,7 @@ public partial class MainWindow
             PageDot0.Visibility = _settingsService.ShowTabMedia ? Visibility.Visible : Visibility.Collapsed;
             PageDot1.Visibility = _settingsService.ShowTabTodo ? Visibility.Visible : Visibility.Collapsed;
             PageDot2.Visibility = _settingsService.ShowTabPomodoro ? Visibility.Visible : Visibility.Collapsed;
+            PageDotNotes.Visibility = _settingsService.ShowTabNotes ? Visibility.Visible : Visibility.Collapsed;
             PageDotCal.Visibility = _settingsService.ShowTabCalendar ? Visibility.Visible : Visibility.Collapsed;
             PageDotWeather.Visibility = _settingsService.ShowTabWeather ? Visibility.Visible : Visibility.Collapsed;
             PageDotNotif.Visibility = _settingsService.ShowTabNotifications ? Visibility.Visible : Visibility.Collapsed;
@@ -720,6 +728,7 @@ public partial class MainWindow
             SetDot(PageDot0, _stateMachine.ActiveTab == IslandDashboardTab.MediaLyrics);
             SetDot(PageDot1, _stateMachine.ActiveTab == IslandDashboardTab.TodoAndWater);
             SetDot(PageDot2, _stateMachine.ActiveTab == IslandDashboardTab.Pomodoro);
+            SetDot(PageDotNotes, _stateMachine.ActiveTab == IslandDashboardTab.QuickNotes);
             SetDot(PageDotShortcuts, _stateMachine.ActiveTab == IslandDashboardTab.AppShortcuts);
             SetDot(PageDotPerf, _stateMachine.ActiveTab == IslandDashboardTab.PerformanceMonitor);
             SetDot(PageDot3, _stateMachine.ActiveTab == IslandDashboardTab.FileShelf);
@@ -1230,11 +1239,110 @@ public partial class MainWindow
 
     private void ApplyMonochromeToLoadedTabs()
     {
+        if (_notesTabView != null) MonochromeThemeHelper.ApplyToSubtree(_notesTabView, IsMonochromeTheme, MonochromeExcludedNames);
         if (_calendarTabView != null) MonochromeThemeHelper.ApplyToSubtree(_calendarTabView, IsMonochromeTheme, MonochromeExcludedNames);
         if (_weatherTabView != null) MonochromeThemeHelper.ApplyToSubtree(_weatherTabView, IsMonochromeTheme, MonochromeExcludedNames);
         if (_notifHistoryTabView != null) MonochromeThemeHelper.ApplyToSubtree(_notifHistoryTabView, IsMonochromeTheme, MonochromeExcludedNames);
         if (_wifiTabView != null) MonochromeThemeHelper.ApplyToSubtree(_wifiTabView, IsMonochromeTheme, MonochromeExcludedNames);
     }
+
+    private Tabs.QuickNotesTabView EnsureNotesTabLoaded()
+    {
+        if (_notesTabView == null)
+        {
+            _notesTabView = new Tabs.QuickNotesTabView(_quickNotesService, TriggerToast, ForceActivateAndFocus);
+            QuickNotesTabHost.Content = _notesTabView;
+            MonochromeThemeHelper.ApplyToSubtree(_notesTabView, IsMonochromeTheme, MonochromeExcludedNames);
+        }
+        return _notesTabView;
+    }
+
+    private void OnHeaderKeepAwakeClick(object sender, RoutedEventArgs e) => ToggleKeepAwake();
+
+    private void ToggleKeepAwake(TimeSpan? duration = null)
+    {
+        bool active = _keepAwakeService.Toggle(duration);
+        UpdateKeepAwakeUi();
+
+        var loc = LocalizationService.Instance;
+        TriggerToast(new ToastPayload(
+            Icon: "BOLT",
+            Title: active ? loc.Get("Awake_OnTitle", "Keep Awake: ON") : loc.Get("Awake_OffTitle", "Keep Awake: OFF"),
+            Subtitle: active
+                ? (duration.HasValue ? $"{loc.Get("Awake_OnSub")} ({_keepAwakeService.GetStatusLabel()})" : loc.Get("Awake_OnSub"))
+                : loc.Get("Awake_OffSub"),
+            AccentHex: active ? "#FBBF24" : "#94A3B8",
+            Duration: TimeSpan.FromSeconds(2.4)));
+    }
+
+    private void UpdateKeepAwakeUi()
+    {
+        if (HeaderKeepAwakeBtn == null || HeaderKeepAwakeIcon == null) return;
+        bool active = _keepAwakeService.IsActive;
+        if (active)
+        {
+            Color amber = IsMonochromeTheme ? Color.FromRgb(228, 228, 231) : Color.FromRgb(251, 191, 36);
+            HeaderKeepAwakeBtn.Background = BrushCache.Get(Color.FromArgb(46, amber.R, amber.G, amber.B));
+            HeaderKeepAwakeBtn.BorderBrush = BrushCache.Get(Color.FromArgb(128, amber.R, amber.G, amber.B));
+            HeaderKeepAwakeIcon.Fill = BrushCache.Get(amber);
+        }
+        else
+        {
+            HeaderKeepAwakeBtn.ClearValue(Control.BackgroundProperty);
+            HeaderKeepAwakeBtn.ClearValue(Control.BorderBrushProperty);
+            HeaderKeepAwakeIcon.Fill = BrushCache.Get(Color.FromRgb(148, 163, 184));
+        }
+    }
+
+    private void OnFocusSoundRainClick(object sender, RoutedEventArgs e) => _focusAudioService.ToggleSoundscape(FocusSoundscape.Rain);
+    private void OnFocusSoundBrownClick(object sender, RoutedEventArgs e) => _focusAudioService.ToggleSoundscape(FocusSoundscape.BrownNoise);
+    private void OnFocusSoundBreezeClick(object sender, RoutedEventArgs e) => _focusAudioService.ToggleSoundscape(FocusSoundscape.WarmBreeze);
+
+    private void OnFocusSoundVolumeClick(object sender, RoutedEventArgs e)
+    {
+        float next = _focusAudioService.Volume switch
+        {
+            < 0.45f => 0.62f,
+            < 0.78f => 0.90f,
+            _ => 0.34f
+        };
+        _focusAudioService.Volume = next;
+    }
+
+    private void UpdateFocusSoundUi()
+    {
+        if (SoundRainBtn == null || SoundBrownBtn == null || SoundBreezeBtn == null) return;
+        FocusSoundscape active = _focusAudioService.ActiveSoundscape;
+        Color accent = IsMonochromeTheme ? Color.FromRgb(228, 228, 231) : _currentThemeAccentColor;
+
+        SetPill(SoundRainBtn, SoundRainText, active == FocusSoundscape.Rain);
+        SetPill(SoundBrownBtn, SoundBrownText, active == FocusSoundscape.BrownNoise);
+        SetPill(SoundBreezeBtn, SoundBreezeText, active == FocusSoundscape.WarmBreeze);
+
+        FocusSoundWaveIcon.Fill = active != FocusSoundscape.None
+            ? BrushCache.Get(accent)
+            : BrushCache.Get(Color.FromRgb(100, 116, 139));
+        SoundVolText.Text = $"{(int)Math.Round(_focusAudioService.Volume * 100)}%";
+
+        void SetPill(Button btn, TextBlock tb, bool isSelected)
+        {
+            if (isSelected)
+            {
+                btn.Background = BrushCache.Get(Color.FromArgb(52, accent.R, accent.G, accent.B));
+                btn.BorderBrush = BrushCache.Get(Color.FromArgb(135, accent.R, accent.G, accent.B));
+                tb.Foreground = Brushes.White;
+            }
+            else
+            {
+                btn.ClearValue(Control.BackgroundProperty);
+                btn.ClearValue(Control.BorderBrushProperty);
+                tb.Foreground = BrushCache.Get(Color.FromRgb(203, 213, 225));
+            }
+        }
+    }
+
+    private void OnTabNotesClick(object sender, RoutedEventArgs e) => SwitchToTab(IslandDashboardTab.QuickNotes);
+    private void OnDotNotesClick(object sender, MouseButtonEventArgs e) => SwitchToTab(IslandDashboardTab.QuickNotes);
 
     private Tabs.CalendarScheduleTabView EnsureCalendarTabLoaded()
     {
